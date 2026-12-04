@@ -1,0 +1,759 @@
+{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "NIH RePORTER API",
+    "version": "2.0"
+  },
+  "paths": {
+    "/v2/projects/search": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Retrieves Projects against specified criteria payload.",
+        "description": "Implementation Notes\n\nThe input is a criteria payload in JSON format. Only required filter criteria fields can be provided to get the desired project records. \n***\n**Response includes:**        \n* Total Count of matches       \n* Offset  \n* Limit\n* Total number of pages (based on the Limit per request)\n* One or more matching projects. \n***\n**Example input payloads:** \n***\n\n        \n**Complete Payload with Partially Filled Properties:**\n\n\nThe following is a partially filled input Payload. The \"include_fields\" values are used to return only specified columns. \n\n        {\n         \"criteria\": {\n           \"use_relevance\": true,\n           \"fiscal_years\": [],\n           \"include_active_projects\": true,\n           \"pi_names\": [\n             {\n               \"any_name\": \"\",\n               \"first_name\": \"\",\n               \"last_name\": \"\"\n             }\n           ],\n           \"po_names\": [\n             {\n               \"any_name\": \"\",\n               \"first_name\": \"\",\n               \"last_name\": \"\"\n             }\n           ],\n           \"org_names\": [\n                         \"EMORY UNIVERSITY\",\n                         \"JOHNS HOPKINS UNIVERSITY\",\n                         \"NEW ECHOTA BIOTECHNOLOGY, INC.\",\n                         \"UNIV OF NORTH CAROLINA CHAPEL HILL\",\n                         \"UNIV OF NORTH CAROLINA CHAPEL HILL\"\n           ],\n           \"pi_profile_ids\": [\n             0,1\n           ],\n           \"org_cities\": [\n             \"\"\n           ],\n           \"org_states\": [\n             \"\"\n           ],\n           \"project_nums\": [],\n           \"org_countries\": [\n             \"UNITED STATES\"\n           ],\n           \"appl_ids\": [],\n           \"project_num_split\": {\n             \"appl_type_code\": \"\",\n             \"activity_code\": \"\",\n             \"ic_code\": \"\",\n             \"serial_num\": \"\",\n             \"support_year\": \"\",\n             \"suffix_code\": \"\"\n           },\n           \"agencies\": [\n             \"\"\n           ],\n           \"is_agency_admin\": true,\n           \"is_agency_funding\": true,\n           \"activity_codes\": [\n             \"\"\n           ],\n           \"award_types\": [\n             \"\"\n           ],\n           \"dept_types\": [\n             \"\"\n           ],\n           \"cong_dists\": [\n             \"\"\n           ],\n           \"opportunity_numbers\": [\n             \"\"\n           ],\n           \"spending_categories\": {\n             \"values\": [\n               0\n             ],\n             \"match_all\": true\n           },\n           \"project_start_date\": {\n             \"from_date\": \"\",\n             \"to_date\": \"\"\n           },\n           \"project_end_date\": {\n             \"from_date\": \"\",\n             \"to_date\": \"\"\n           },\n           \"organization_type\": [\n             \"\"\n           ],\n           \"full_study_sections\": [\n             {\n               \"irg_code\": \"\",\n               \"sra_designator_code\": \"\",\n               \"sra_flex_code\": \"\",\n               \"group_code\": \"\",\n               \"name\": \"\",\n               \"url\": \"\"\n             }\n           ],\n           \"award_notice_date\": {\n               \"from_date\": \"2020-02-17\",\n               \"to_date\": \"2021-05-01\"\n           },\n           \"award_amount_range\": {\n               \"min_amount\": 0,\n               \"max_amount\": 50000000\n           },\n           \"date_added\": {\n               \"from_date\": \"2020-02-17\",\n               \"to_date\": \"2021-05-01\"\n           },\n           \"exclude_subprojects\": false,\n           \"multi_pi_only\": false,\n           \"newly_added_projects_only\": false,\n           \"sub_project_only\": false,\n           \"funding_mechanism\": [\n             \"\"\n           ],\n           \"covid_response\" : [\n             \"\"\n           ]\n         },\n         \"include_fields\": [\n           \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\n           \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n           \"ProjectStartDate\",\"ProjectEndDate\"\n         ],\n         \"exclude_fields\": [\n           \"\"\n         ],\n         \"offset\": 0,\n         \"limit\": 0,\n         \"sort_field\": \"\",\n         \"sort_order\": \"\"\n     }        \n        \n**Opportunity Number Search:**\n\n The Following criteria payload filters the projects by given Opportunity Number list and returns 10 records sorted by Application ID in descending order.\n   \n     {\n        \"criteria\": {\n            \"opportunity_numbers\": [\n                \"RFA-DA-18-020\",\n                \"PAR-18-218\",\n                \"PAR-18-219\",\n                \"RFA-DA-19-002\",\n                \"RFA-DA-19-019\",\n                \"RFA-DA-19-020\",\n                \"RFA-EB-18-003\",\n                \"RFA-NS-18-041\",\n                \"RFA-NS-18-042\",\n                \"RFA-NS-18-043\",\n                \"RFA-NS-18-046\",\n                \"RFA-NS-19-010\",\n                \"RFA-NS-19-016\",\n                \"RFA-NS-19-017\",\n                \"RFA-NS-19-018\",\n                \"RFA-NS-19-020\",\n                \"RFA-NS-19-036\"\n            ]\n        },\n        \"include_fields\": [\n            \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\n            \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n            \"ProjectStartDate\",\"ProjectEndDate\",\"OpportunityNumber\"    \n        ],\n        \"offset\": 10,\n        \"limit\": 10,\n        \"sort_field\": \"appl_id\",\n        \"sort_order\": \"desc\"\n     }\n \n\n\n\n **Org Name Search:**\n\n The Following criteria payload filters the projects by given Organization Name list and returns 25 records sorted by Project Start Date in descending order.\n \n      {\n            \"criteria\":\n            {\n                \"org_names\": [\"HARVARD MEDICAL SCHOOL\"]\n            },\n            \"include_fields\": [\n                 \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\n                 \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n                 \"ProjectStartDate\",\"ProjectEndDate\"\n             ],\n             \"offset\":0,\n             \"limit\":25,\n             \"sort_field\":\"project_start_date\",\n              \"sort_order\":\"desc\"\n       }\n  \n\n\n\n**Project Number Search With Wildcard:**\n\n The wildcard helps to search the projects with partial Project Numbers. The \"*\" is used to match zero or more characters. It is recommended not to use the Wildcard at the beginning of the text to avoid the lengthy process.\n   \n     {\n         \"criteria\":\n         {\n            \"project_nums\": [\"1r03ai1*\"]\n         },\n         \"include_fields\": [\n             \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\n             \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n             \"ProjectStartDate\",\"ProjectEndDate\"\n         ],\n         \"offset\":0,\n         \"limit\":25,\n         \"sort_field\":\"project_start_date\",\n         \"sort_order\":\"desc\"\n     }\n\n\n\n\n**Fiscal Year or Institute Search:**\n\n You can specify the list of Fiscal Years to filter the associated projects. \n  \n     {\n         \"criteria\":\n         {\n           \"fiscal_years\":[2019,2018]\n         },\n         \"include_fields\": [\n            \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\"OrgCountry\",\n            \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n            \"ProjectStartDate\",\"ProjectEndDate\"\n         ],\n         \"offset\":0,\n         \"limit\":25,\n         \"sort_field\":\"project_start_date\",\n         \"sort_order\":\"desc\"\n     }\n      \n\n\n**Specify the list of Agencies to filter the corresponding projects:**\n\n     {\n        \"criteria\":\n        {\n            \"agencies\":[\"NIGMS\",\"NIAID\"]\n        },\n        \"include_fields\": [\n            \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\"OrgCountry\",\n            \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n            \"ProjectStartDate\",\"ProjectEndDate\"\n        ],\n        \"offset\":0,\n        \"limit\":25,\n        \"sort_field\":\"project_start_date\",\n        \"sort_order\":\"desc\"\n     }\n  \n\n\n\n**Opportunity Number with PI Elements with No Submitted Value Search:**\n\n The following criteria filter will search all projects with given Funding Opportunity Announcements and Principle Investigators for all Fiscal Years. \n  \n       {\n          \"criteria\":\n           {\n               \"fiscal_years\":[],\n               \"pi_names\": [{\"any_name\": \"\"},{\"first_name\": \"\"} ],\n               \"opportunity_numbers\":[\"RFA-DA-18-020\",\"PAR-18-218\",\"PAR-18-219\"]\n           },\n           \"include_fields\": [\n               \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\"OrgCountry\",\n               \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n               \"ProjectStartDate\",\"ProjectEndDate\",\"OpportunityNumber\"\n           ],\n           \"offset\":0,\n           \"limit\":25,\n           \"sort_field\":\"project_start_date\",\n           \"sort_order\":\"desc\"\n       }\n  \n\n\n\n**Multiple Investigators (OR) Search:**\n\n Multiple parameters for Principle Investigator can be specified e.g. First, Last or any name. The projects with any matching parameters return by the API. \n \n      {\n         \"criteria\":\n         {\n             \"fiscal_years\":[],\n             \"pi_names\": [{\"any_name\": \"gullo\"},{\"first_name\": \"\"},{\"any_name\": \"welch\"},{\"first_name\": \"\"}]\n         },\n         \"include_fields\": [\n             \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\"OrgCountry\",\n             \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n             \"ProjectStartDate\",\"ProjectEndDate\"\n         ],\n         \"offset\":0,\n         \"limit\":10\n     }\n\n\n***\n\n\n\n**NIH COVID-19 Response Search:**\n\n     {\n         \"criteria\":\n         {\n            \"covid_response\": [\"Reg-CV\", \"CV\"]\n         },\n         \"include_fields\": [\n                \"ApplId\",\"SubprojectId\",\"FiscalYear\",\"Organization\", \"ProjectNum\",\"OrgCountry\",\n                \"ProjectNumSplit\",\"ContactPiName\",\"AllText\",\"FullStudySection\",\n                \"ProjectStartDate\",\"ProjectEndDate\"\n         ],\n         \"offset\":0,\n         \"limit\":10\n     }\n\n***\n\n\n**The response can be in JSON and is controlled by the 'Accept' request header.**",
+        "requestBody": {
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSearchRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request (Parameter value(s) are either of invalid data types or No value(s) has been supplied)"
+          },
+          "404": {
+            "description": "Not found (no matching project found)"
+          },
+          "500": {
+            "description": "Unexpected error (while processing on server)"
+          }
+        }
+      }
+    },
+    "/v2/publications/search": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Retrieves publications against specified criteria payload.",
+        "description": "Implementation Notes\n\nThe input is a criteria payload in JSON format. Only required filter criteria fields can be provided to get the desired publication records. \n***\n**Response includes:**        \n* Total Count of matches       \n* Offset  \n* Limit\n* Total number of pages (based on the Limit per request)\n* One or more matching publications. \n***\n**Example input payloads:** \n***\n\n        \n**Complete Payload with all Filled Properties:**\n\n\nThe following is a partially filled input Payload.\n\n        {\n         \"criteria\": {\n           \"appl_ids\": [\n               10125113,\n               9931223,\n               10102270\n           ],\n           \"pmids\": [\n               33205613,\n               33858821,\n               33288912\n           ],\n           \"core_project_nums\": [\n               \"T32GM062754\",\n               \"U01HL136297\",\n               \"F31HL149358\"\n           ]\n         },\n         \"offset\": 0,\n         \"limit\": 10,\n         \"sort_field\":\"core_project_nums\",\n         \"sort_order\":\"asc\"\n     }        \n        \n**PMID Search:**\n\n The following criteria payload filters the publications by the given PMID list and returns 10 records sorted by Core Project Num in descending order.\n   \n     {\n        \"criteria\": {\n            \"pmids\": [\n                33205613,\n                33858821,\n                33288912\n            ]\n        },\n        \"offset\": 0,\n        \"limit\": 10, \n        \"sort_field\":\"pmids\",\n        \"sort_order\":\"desc\"\n     }\n \n\n***\n\n **Application ID Search:**\n\n The following criteria payload filters the publications by the given application ids and returns 10 records sorted by Core Project Num in descending order.\n   \n     {\n        \"criteria\": {\n            \"appl_ids\": [\n                9507800, \n                8986571\n            ]\n        },\n        \"offset\": 0,\n        \"limit\": 10,\n        \"sort_field\":\"appl_ids\",\n        \"sort_order\":\"desc\"\n     }\n \n\n***\n\n**Core Project Number Search:**\n\n The following criteria payload filters the publications by the given Core Project Number list and returns 10 records sorted by Core Project Num in descending order.\n   \n     {\n        \"criteria\": {\n            \"core_project_nums\": [\n                \"T32DA023356\",\n                \"K01DA040543\"\n            ]\n        },\n        \"offset\": 0,\n        \"limit\": 10,\n        \"sort_field\":\"core_project_nums\",\n        \"sort_order\":\"desc\"\n     }\n \n\n***\n\n**The response can be in JSON and is controlled by the 'Accept' request header.**",
+        "requestBody": {
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationSearchRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request (Parameter value(s) are either of invalid data types or No value(s) has been supplied)"
+          },
+          "404": {
+            "description": "Not found (no matching publications found)"
+          },
+          "500": {
+            "description": "Unexpected error (while processing on server)"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdvancedTextSearch": {
+        "type": "object",
+        "properties": {
+          "searchText": {
+            "type": "string",
+            "nullable": true
+          },
+          "operator": {
+            "type": "string",
+            "nullable": true
+          },
+          "searchField": {
+            "type": "string",
+            "nullable": true
+          },
+          "formattedSearchText": {
+            "type": "string",
+            "nullable": true,
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "AmountRange": {
+        "type": "object",
+        "properties": {
+          "hasValue": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "minAmount": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "maxAmount": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "DateRange": {
+        "type": "object",
+        "properties": {
+          "fromDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "toDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "FullStudySection": {
+        "type": "object",
+        "properties": {
+          "irgCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "srgCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "srgFlex": {
+            "type": "string",
+            "nullable": true
+          },
+          "sraDesignatorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "sraFlexCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "cmteId": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "clusterIrgCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "nullable": true
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "NameCriteria": {
+        "type": "object",
+        "properties": {
+          "anyName": {
+            "type": "string",
+            "nullable": true
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true
+          },
+          "middleName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectNumSplit": {
+        "type": "object",
+        "properties": {
+          "applTypeCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "activityCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "icCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "serialNum": {
+            "type": "string",
+            "nullable": true
+          },
+          "supportYear": {
+            "type": "string",
+            "nullable": true
+          },
+          "fullSupportYear": {
+            "type": "string",
+            "nullable": true
+          },
+          "suffixCode": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectSearchCriteriaDto": {
+        "type": "object",
+        "properties": {
+          "useRelevance": {
+            "type": "boolean"
+          },
+          "fiscalYears": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "includeActiveProjects": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "piNames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NameCriteria"
+            },
+            "nullable": true
+          },
+          "poNames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NameCriteria"
+            },
+            "nullable": true
+          },
+          "orgNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "orgNamesExactMatch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "piProfileIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "orgCities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "orgStates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "projectNums": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "orgCountries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "applIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "projectNumSplit": {
+            "$ref": "#/components/schemas/ProjectNumSplit"
+          },
+          "agencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "isAgencyAdmin": {
+            "type": "boolean"
+          },
+          "isAgencyFunding": {
+            "type": "boolean"
+          },
+          "activityCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "cooperativeAgreementCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "awardTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "deptTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "congDists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "foa": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "opportunityNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "spendingCategories": {
+            "$ref": "#/components/schemas/SpendingCategoriesCriteria"
+          },
+          "projectStartDate": {
+            "$ref": "#/components/schemas/DateRange"
+          },
+          "projectEndDate": {
+            "$ref": "#/components/schemas/DateRange"
+          },
+          "dateAdded": {
+            "$ref": "#/components/schemas/DateRange"
+          },
+          "organizationType": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "fullStudySections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FullStudySection"
+            },
+            "nullable": true
+          },
+          "awardNoticeDate": {
+            "$ref": "#/components/schemas/DateRange"
+          },
+          "awardAmountRange": {
+            "$ref": "#/components/schemas/AmountRange"
+          },
+          "excludeSubprojects": {
+            "type": "boolean"
+          },
+          "multiYearAwardFlag": {
+            "type": "boolean"
+          },
+          "multiPiOnly": {
+            "type": "boolean"
+          },
+          "newlyAddedProjectsOnly": {
+            "type": "boolean"
+          },
+          "subProjectOnly": {
+            "type": "boolean"
+          },
+          "fundingMechanism": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "covidResponse": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "outcomesOnly": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "arraType": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "advancedTextSearch": {
+            "$ref": "#/components/schemas/AdvancedTextSearch"
+          },
+          "publicationsSearch": {
+            "$ref": "#/components/schemas/PublicationsSearch"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectSearchRequest": {
+        "type": "object",
+        "properties": {
+          "searchId": {
+            "type": "string",
+            "description": "Search Id",
+            "nullable": true
+          },
+          "criteria": {
+            "$ref": "#/components/schemas/ProjectSearchCriteriaDto"
+          },
+          "includeFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Include these fields in the results.\nIf null the all fields are included by default.\nIf not null but empty, then no fields are included.",
+            "nullable": true
+          },
+          "excludeFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Exclude these fields in the results.\nIf null or empty, no fields are excluded.",
+            "nullable": true
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Start at",
+            "format": "int32",
+            "nullable": true
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Number of records to retrieve. System imposed limit is 50",
+            "format": "int32",
+            "nullable": true
+          },
+          "sortField": {
+            "type": "string",
+            "description": "Name of the property to sort on",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "string",
+            "description": "Direction of the Sort",
+            "nullable": true
+          },
+          "isInitialSearch": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublicationSearchCriteriaDto": {
+        "type": "object",
+        "properties": {
+          "pmids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "applIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "coreProjectNums": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "DTO - Used to support external client requests"
+      },
+      "PublicationSearchRequest": {
+        "required": [
+          "criteria"
+        ],
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "$ref": "#/components/schemas/PublicationSearchCriteriaDto"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Start at",
+            "format": "int32",
+            "nullable": true
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Number of records to retrieve. System imposed limit is 50",
+            "format": "int32",
+            "nullable": true
+          },
+          "sortField": {
+            "type": "string",
+            "description": "Name of the property to sort on",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "string",
+            "description": "Direction of the Sort",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublicationsSearch": {
+        "type": "object",
+        "properties": {
+          "publicationsTextSearch": {
+            "type": "string",
+            "nullable": true
+          },
+          "pmId": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "pmcId": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "applId": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "coreProjectNums": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "getNonNIHPubs": {
+            "type": "boolean"
+          },
+          "filterApplIds": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/SearchResultMeta"
+          },
+          "results": {
+            "type": "array",
+            "items": { },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SearchResultMeta": {
+        "type": "object",
+        "properties": {
+          "searchId": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sortField": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortedByRelevance": {
+            "type": "boolean"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "nullable": true
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SpendingCategoriesCriteria": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "matchAll": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Search"
+    }
+  ]
+}
