@@ -1,60 +1,68 @@
 {
   "name": "nih-reporter-mcp",
-  "version": "1.0.0",
-  "description": "Model Context Protocol server for NIH RePORTER API - search and analyze federal research grant data",
-  "icon": "https://raw.githubusercontent.com/yourusername/nih-reporter-mcp/main/icon.png",
+  "version": "2.0.0",
+  "description": "MCP server for the NIH RePORTER API: search NIH-funded research projects, summarize funding, find investigators and list linked publications (PubMed/iCite enriched)",
   "author": {
-    "name": "Your Name",
-    "url": "https://github.com/yourusername"
+    "name": "Tyson L. Swetnam",
+    "url": "https://github.com/tyson-swetnam"
   },
   "license": "MIT",
-  "homepage": "https://github.com/yourusername/nih-reporter-mcp",
+  "homepage": "https://github.com/tyson-swetnam/nih-reporter-mcp",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yourusername/nih-reporter-mcp.git"
+    "url": "https://github.com/tyson-swetnam/nih-reporter-mcp.git"
+  },
+  "runtime": {
+    "node": ">=20.12.0",
+    "command": "npx",
+    "args": ["-y", "github:tyson-swetnam/nih-reporter-mcp"],
+    "transports": ["stdio", "streamable-http"]
   },
   "capabilities": {
     "tools": {
       "search_awards": {
-        "description": "Search NIH research awards and grants",
+        "description": "Search NIH RePORTER projects with text, investigator, organization, location, fiscal year, agency, activity code, amount and date filters",
+        "category": "research"
+      },
+      "summarize_awards": {
+        "description": "Funding totals, mean/median and breakdowns by fiscal year, institute, organization, state, activity code, mechanism or PI",
         "category": "research"
       },
       "get_project": {
-        "description": "Get detailed project information",
+        "description": "Full details and fiscal-year funding history for one project, with optional subprojects and publications",
         "category": "research"
       },
       "search_pis": {
-        "description": "Search principal investigators",
+        "description": "Find principal investigators by name or profile ID and summarize their funding portfolios",
         "category": "research"
       },
       "get_publications": {
-        "description": "Search linked publications",
+        "description": "PubMed publications linked to NIH projects, enriched with PubMed metadata and optional iCite citation metrics",
         "category": "research"
       }
-    }
+    },
+    "resources": ["nih-reporter://guide/search", "nih-reporter://reference/codes"],
+    "prompts": ["investigator_portfolio", "institution_funding_overview", "research_topic_landscape"]
   },
   "configuration": {
     "env": {
-      "NIH_API_BASE_URL": {
-        "type": "string",
-        "default": "https://api.reporter.nih.gov",
-        "description": "NIH RePORTER API base URL"
-      },
-      "RATE_LIMIT_REQUESTS_PER_SECOND": {
-        "type": "number",
-        "default": 1,
-        "description": "Maximum requests per second (NIH recommends 1)"
-      },
-      "CACHE_ENABLED": {
-        "type": "boolean",
-        "default": true,
-        "description": "Enable response caching"
-      },
-      "CACHE_TTL": {
-        "type": "number",
-        "default": 3600000,
-        "description": "Cache TTL in milliseconds (default 1 hour)"
-      }
+      "NIH_API_BASE_URL": { "type": "string", "default": "https://api.reporter.nih.gov", "description": "NIH RePORTER API base URL" },
+      "NIH_API_TIMEOUT": { "type": "number", "default": 60000, "description": "Per-attempt request timeout (ms)" },
+      "NIH_API_MAX_RETRIES": { "type": "number", "default": 3, "description": "Retries for 429/502/503/504, timeouts and network errors" },
+      "RATE_LIMIT_REQUESTS_PER_SECOND": { "type": "number", "default": 1, "description": "RePORTER requests per second (NIH asks for at most 1)" },
+      "RATE_LIMIT_BURST_CAPACITY": { "type": "number", "default": 1, "description": "Token bucket burst size" },
+      "NCBI_ENRICHMENT_ENABLED": { "type": "boolean", "default": true, "description": "Enrich publications with PubMed metadata" },
+      "NCBI_EUTILS_BASE_URL": { "type": "string", "default": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils", "description": "NCBI E-utilities base URL" },
+      "NCBI_API_KEY": { "type": "string", "description": "Optional NCBI API key (raises the PubMed rate limit)", "sensitive": true },
+      "NCBI_EMAIL": { "type": "string", "description": "Optional contact email for NCBI; never sent unless set" },
+      "NCBI_TIMEOUT": { "type": "number", "default": 30000, "description": "PubMed and iCite request timeout (ms)" },
+      "CACHE_ENABLED": { "type": "boolean", "default": true, "description": "Enable the in-memory response cache" },
+      "CACHE_TTL": { "type": "number", "default": 3600000, "description": "Cache time to live (ms)" },
+      "CACHE_MAX_SIZE": { "type": "number", "default": 500, "description": "Maximum cache entries" },
+      "MCP_TRANSPORT": { "type": "string", "description": "Set to \"http\" for Streamable HTTP instead of stdio" },
+      "MCP_HTTP_PORT": { "type": "number", "default": 3000, "description": "HTTP mode port" },
+      "MCP_HTTP_HOST": { "type": "string", "default": "127.0.0.1", "description": "HTTP mode bind address" },
+      "DOTENV_PATH": { "type": "string", "default": ".env", "description": "Env file to load at startup" }
     }
   }
 }
