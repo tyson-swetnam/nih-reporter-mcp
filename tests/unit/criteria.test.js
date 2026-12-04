@@ -19,6 +19,7 @@ import {
   projectCriteriaShape,
   projectSortSchema,
   toNameCriteria,
+  isUsableName,
 } from '../../src/schemas/criteria.js';
 
 const parse = (input) => projectCriteriaSchema.safeParse(input);
@@ -429,6 +430,11 @@ describe('toNameCriteria', () => {
     ['  John    Smith  ', { any_name: 'John Smith' }],
     ['John\tSmith', { any_name: 'John Smith' }],
     ['Smith', { any_name: 'Smith' }],
+    // Split at the first comma; later commas are treated as spaces.
+    ['Smith, John, A', { last_name: 'Smith', first_name: 'John', middle_name: 'A' }],
+    ['Smith, John, Jr.', { last_name: 'Smith', first_name: 'John', middle_name: 'Jr.' }],
+    ['Smith,,John', { last_name: 'Smith', first_name: 'John' }],
+    [',,Smith', { first_name: 'Smith' }],
   ])('%j -> %j', (input, expected) => {
     expect(toNameCriteria(input)).toEqual(expected);
   });
@@ -449,10 +455,6 @@ describe('toNameCriteria', () => {
     expect(toNameCriteria({ any_name: 'abbott' })).toEqual({ any_name: 'abbott' });
   });
 
-  // BUG (src/schemas/criteria.js:283-286): ", John" yields {last_name: '', first_name: 'John'}
-  // and "," yields {last_name: ''}: a name criterion with no usable value. Both
-  // strings pass the schema (nonEmptyString). Empty values should be dropped,
-  // and a name with no usable part rejected.
   it('does not emit an empty last_name for ", John"', () => {
     const out = toNameCriteria(', John');
     expect(out.first_name).toBe('John');
@@ -461,6 +463,21 @@ describe('toNameCriteria', () => {
 
   it('rejects a pi name that has no name part at all (",")', () => {
     expect(projectCriteriaSchema.safeParse({ pi_names: [','] }).success).toBe(false);
+  });
+
+  it.each([[' , '], [', ,'], [{ last_name: '*' }], [{ first_name: '-', last_name: '.' }], [{ any_name: ',' }]])(
+    'rejects names that normalize to nothing usable: %j',
+    (name) => {
+      expect(projectCriteriaSchema.safeParse({ pi_names: [name] }).success).toBe(false);
+      expect(projectCriteriaSchema.safeParse({ po_names: [name] }).success).toBe(false);
+    },
+  );
+
+  it('isUsableName agrees with the normalized criteria', () => {
+    expect(isUsableName('Smith')).toBe(true);
+    expect(isUsableName(', John')).toBe(true);
+    expect(isUsableName(',')).toBe(false);
+    expect(isUsableName({ middle_name: 'A' })).toBe(false);
   });
 });
 
@@ -663,9 +680,6 @@ describe('buildProjectCriteria', () => {
     expect(out).not.toHaveProperty('multi_year_award_only');
   });
 
-  // BUG (src/schemas/criteria.js:280 + :87): object-form {any_name: "Smith, John"} is
-  // accepted and passed through verbatim; RePORTER matches nothing for an
-  // any_name containing a comma, so the search silently returns 0 rows.
   it('does not let a comma-containing any_name object reach RePORTER (matches nothing)', () => {
     // RePORTER's pi_names.any_name matches nothing when it contains a comma.
     // The string form is normalized by toNameCriteria; the object form should

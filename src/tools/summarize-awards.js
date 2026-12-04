@@ -6,8 +6,7 @@ import { toolResult } from '../schemas/common.js';
 import { buildProjectCriteria, projectCriteriaSchema, FUNDING_MECHANISMS } from '../schemas/criteria.js';
 import { summarizeAwardsOutput } from '../schemas/outputs.js';
 import { toolErrorResult } from '../utils/errors.js';
-
-const PAGE = 500;
+import { scanProjects } from '../api/paging.js';
 
 const DIMENSIONS = Object.freeze({
   fiscal_year: (r) => [r.fiscal_year != null ? String(r.fiscal_year) : null, null],
@@ -147,28 +146,22 @@ export function createSummarizeAwardsTool({ reporter }) {
         const maxRecords = Math.min(args.max_records, 15_000);
         const progressToken = extra?._meta?.progressToken;
 
-        const records = [];
-        let total = 0;
-        let requests = 0;
-        for (let offset = 0; offset < maxRecords; offset += PAGE) {
-          const limit = Math.min(PAGE, maxRecords - offset);
-          const page = await reporter.searchProjects(
-            { criteria, include_fields: FIELDS, offset, limit, sort_field: 'fiscal_year', sort_order: 'desc' },
-            { signal },
-          );
-          requests += 1;
-          total = page.meta?.total ?? 0;
-          records.push(...page.results);
-          if (progressToken !== undefined && extra?.sendNotification) {
+        const { records, total, requests, duplicates } = await scanProjects(reporter, {
+          criteria,
+          includeFields: FIELDS,
+          maxRecords,
+          signal,
+          onPage: async ({ fetched, total: matching }) => {
+            if (progressToken === undefined || !extra?.sendNotification) return;
             await extra
               .sendNotification({
                 method: 'notifications/progress',
-                params: { progressToken, progress: records.length, total: Math.min(total, maxRecords), message: `Fetched ${records.length} records` },
+                params: { progressToken, progress: fetched, total: Math.min(matching, maxRecords), message: `Fetched ${fetched} records` },
               })
               .catch(() => {});
-          }
-          if (page.results.length < limit || records.length >= total) break;
-        }
+          },
+        });
+        if (duplicates) notes.push(`${duplicates} duplicate records returned across pages were ignored.`);
 
         const complete = records.length >= total;
         if (!complete) {

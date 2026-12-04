@@ -199,8 +199,11 @@ MCP_TRANSPORT=http node src/index.js              # HTTP mode without the flag
 
 | Route | Behavior |
 |---|---|
-| `POST /mcp` | MCP Streamable HTTP endpoint |
-| `GET /mcp`, `DELETE /mcp` | 405. The server is **stateless**: no sessions and no standalone server-to-client stream. |
+| `POST /mcp` | MCP Streamable HTTP endpoint. `initialize` opens a session (`Mcp-Session-Id` response header); later requests send that header. |
+| `GET /mcp` | Server-to-client SSE stream for a session |
+| `DELETE /mcp` | Ends a session |
+
+Sessions let a client cancel a long tool call: the cancellation reaches the server instance running it, which stops paging NIH. Idle sessions close after `MCP_HTTP_SESSION_TTL_MS`; at most `MCP_HTTP_MAX_SESSIONS` are open at once.
 | `GET /healthz` | `{"status":"ok","name":"nih-reporter-mcp","version":"2.0.0"}` |
 
 Point the client at `http://127.0.0.1:3000/mcp`:
@@ -217,7 +220,9 @@ The second example is the VS Code form. Cursor takes `{"mcpServers": {"nih-repor
 
 **Security.**
 - **DNS-rebinding protection.** The server binds to `127.0.0.1` by default. When it is bound to `127.0.0.1`, `localhost` or `::1`, requests whose `Host` header isn't `localhost`, `127.0.0.1` or `[::1]` are refused with 403. Connect with one of those host names, not a machine name or LAN IP.
-- **Other interfaces.** `MCP_HTTP_HOST=0.0.0.0` (or `--host 0.0.0.0`) listens on all interfaces. Any host other than `127.0.0.1`, `localhost` or `::1` **turns off** the Host-header check; for `0.0.0.0` and `::` the SDK also logs a warning.
+- **Origin check.** A request with an `Origin` header must come from `http(s)://localhost:PORT`, `127.0.0.1:PORT`, `[::1]:PORT` or an origin listed in `MCP_HTTP_ALLOWED_ORIGINS`; others get 403. Requests without `Origin` (non-browser clients) are allowed.
+- **Other interfaces.** `MCP_HTTP_HOST=0.0.0.0` (or `--host 0.0.0.0`) listens on all interfaces. Any host other than `127.0.0.1`, `localhost` or `::1` **turns off** the Host-header check unless you set `MCP_HTTP_ALLOWED_HOSTS` (for example `MCP_HTTP_ALLOWED_HOSTS=myserver.lan`); for `0.0.0.0` and `::` the SDK also logs a warning.
+- **Errors.** Malformed or oversized (>100 KB) JSON bodies get JSON-RPC errors (-32700 / -32600), never an HTML error page.
 - **No authentication.** The HTTP endpoint has none. Don't expose it to untrusted networks without an authenticating reverse proxy in front.
 
 ## MCP Inspector
@@ -248,12 +253,18 @@ The `.env` file is read from the **current working directory** of the server pro
 | `NCBI_API_KEY` | none | NCBI API key. Raises the PubMed rate from 2.5 to 9 requests per second. |
 | `NCBI_EMAIL` | none | Contact email sent to NCBI. Sent only if you set it. |
 | `NCBI_TIMEOUT` | `30000` | PubMed and iCite timeout (ms) |
-| `CACHE_ENABLED` | `true` | In-memory response cache |
+| `CACHE_ENABLED` | `true` | In-memory response caches (RePORTER, and per-PMID PubMed/iCite) |
 | `CACHE_TTL` | `3600000` | Cache lifetime (ms) |
-| `CACHE_MAX_SIZE` | `500` | Maximum cache entries |
+| `CACHE_MAX_SIZE` | `500` | Maximum cached RePORTER responses |
+| `CACHE_MAX_BYTES` | `50000000` | Approximate memory cap for cached RePORTER responses |
+| `CACHE_PMID_MAX_SIZE` | `10000` | Maximum per-PMID PubMed / iCite entries |
 | `MCP_TRANSPORT` | stdio | Set to `http` to use HTTP mode without `--http` |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP bind address (`--host` overrides it) |
 | `MCP_HTTP_PORT` | `3000` | HTTP port (`--port` overrides it) |
+| `MCP_HTTP_ALLOWED_ORIGINS` | none | Extra allowed browser origins, comma-separated |
+| `MCP_HTTP_ALLOWED_HOSTS` | none | `Host` header allow-list for non-localhost binds, comma-separated |
+| `MCP_HTTP_SESSION_TTL_MS` | `1800000` | Idle HTTP session timeout (ms) |
+| `MCP_HTTP_MAX_SESSIONS` | `100` | Maximum open HTTP sessions |
 | `DOTENV_PATH` | `.env` | Path of the `.env` file to load |
 
 Boolean variables count as false when set to `false`, `0`, `no` or `off`; any other value counts as true. A numeric variable that doesn't parse falls back to its default.

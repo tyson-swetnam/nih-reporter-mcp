@@ -14,7 +14,20 @@ import { NIHReporterError, ErrorCodes } from '../utils/errors.js';
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 30_000;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** setTimeout-based sleep that rejects early if `signal` aborts. */
+const sleep = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 
 function parseRetryAfter(header) {
   if (!header) return undefined;
@@ -61,7 +74,7 @@ export class HttpClient {
    * @param {number} [options.retryBaseMs=1000]
    * @param {{acquire: () => Promise<void>}} [options.rateLimiter]
    * @param {typeof fetch} [options.fetch] - Injectable fetch (tests)
-   * @param {(ms: number) => Promise<void>} [options.sleep] - Injectable sleep (tests)
+   * @param {(ms: number, signal?: AbortSignal) => Promise<void>} [options.sleep] - Injectable sleep (tests)
    * @param {Record<string,string>} [options.headers]
    */
   constructor({
@@ -114,13 +127,33 @@ export class HttpClient {
         const backoff = this.retryBaseMs * 2 ** attempt;
         const delay = Math.min(MAX_RETRY_AFTER_MS, Math.max(backoff, error.retryAfterMs ?? 0));
         attempt += 1;
-        await this.sleep(delay);
+        try {
+          await this.sleep(delay, signal);
+        } catch {
+          throw this.cancelled(url, init);
+        }
       }
     }
   }
 
+  cancelled(url, init) {
+    return new NIHReporterError(ErrorCodes.API_ERROR, `${this.service} request was cancelled`, {
+      service: this.service,
+      method: init.method,
+      url: redact(url),
+    });
+  }
+
   async attempt(url, init, callerSignal) {
-    if (this.rateLimiter) await this.rateLimiter.acquire();
+    if (callerSignal?.aborted) throw this.cancelled(url, init);
+    if (this.rateLimiter) {
+      try {
+        await this.rateLimiter.acquire(callerSignal);
+      } catch (error) {
+        if (callerSignal?.aborted) throw this.cancelled(url, init);
+        throw error;
+      }
+    }
 
     const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
     const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;

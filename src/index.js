@@ -3,7 +3,7 @@
  * NIH RePORTER MCP server entry point.
  *
  *   nih-reporter-mcp            # stdio transport (default; for Claude Desktop/Code etc.)
- *   nih-reporter-mcp --http     # Streamable HTTP transport on MCP_HTTP_HOST:MCP_HTTP_PORT/mcp
+ *   nih-reporter-mcp --http     # Streamable HTTP (stateful sessions) on MCP_HTTP_HOST:MCP_HTTP_PORT/mcp
  *
  * IMPORTANT: In stdio mode stdout carries the JSON-RPC stream. Never write to
  * stdout here; all diagnostics go to stderr.
@@ -39,40 +39,26 @@ async function startStdio(config, clients) {
 }
 
 async function startHttp(config, clients, { port, host }) {
-  const { StreamableHTTPServerTransport } = await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
-  const { createMcpExpressApp } = await import('@modelcontextprotocol/sdk/server/express.js');
-  const app = createMcpExpressApp({ host });
+  const { createHttpApp } = await import('./http-app.js');
+  const { app, sweep, closeAll } = createHttpApp(config, clients, { port, host });
 
-  // Stateless mode: a fresh McpServer + transport per request. The API clients
-  // (rate limiter + cache) are shared so NIH's 1 req/s limit holds globally.
-  app.post('/mcp', async (req, res) => {
-    const server = createServer(config, clients);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    res.on('close', () => {
-      transport.close().catch(() => {});
-      server.close().catch(() => {});
-    });
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-    } catch (error) {
-      console.error('Error handling MCP request:', error);
-      if (!res.headersSent) {
-        res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: null });
-      }
-    }
+  const listener = await new Promise((resolve, reject) => {
+    const server = app.listen(port, host, (error) => (error ? reject(error) : resolve(server)));
+    server.on('error', reject);
   });
-  const methodNotAllowed = (_req, res) =>
-    res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed (stateless server)' }, id: null });
-  app.get('/mcp', methodNotAllowed);
-  app.delete('/mcp', methodNotAllowed);
-  app.get('/healthz', (_req, res) => res.json({ status: 'ok', name: config.server.name, version: config.server.version }));
-
-  await new Promise((resolve, reject) => {
-    const listener = app.listen(port, host, (error) => (error ? reject(error) : resolve(listener)));
-    listener.on('error', reject);
-  });
+  // Periodically close idle sessions.
+  const timer = setInterval(() => sweep().catch(() => {}), Math.min(60_000, config.http.sessionTtlMs));
+  timer.unref();
   console.error(`${config.server.name} v${config.server.version} listening on http://${host}:${port}/mcp`);
+
+  const shutdown = async () => {
+    clearInterval(timer);
+    await closeAll();
+    listener.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 async function main() {

@@ -228,3 +228,39 @@ describe('TokenBucket timers', () => {
     }
   });
 });
+
+describe('TokenBucket cancellation', () => {
+  it('rejects immediately for an already-aborted signal without consuming a token', async () => {
+    const bucket = new TokenBucket(1, 1);
+    const controller = new AbortController();
+    controller.abort(new Error('gone'));
+    await expect(bucket.acquire(controller.signal)).rejects.toThrow('gone');
+    expect(bucket.getState().tokens).toBe(1);
+  });
+
+  it('removes an aborted waiter from the queue so it never burns a token', async () => {
+    let now = 0;
+    const bucket = new TokenBucket(1, 1, { now: () => now });
+    await bucket.acquire(); // uses the only token
+    const controller = new AbortController();
+    const cancelled = bucket.acquire(controller.signal);
+    const live = bucket.acquire();
+    expect(bucket.getState().queueLength).toBe(2);
+    controller.abort(new Error('cancelled'));
+    await expect(cancelled).rejects.toThrow('cancelled');
+    expect(bucket.getState().queueLength).toBe(1);
+    // One refill serves the live waiter: the cancelled one did not take its slot.
+    now = 1000;
+    bucket.drain();
+    await live;
+    expect(bucket.getState().queueLength).toBe(0);
+  });
+
+  it('a waiter served before its signal aborts is unaffected by a later abort', async () => {
+    const bucket = new TokenBucket(1, 1);
+    const controller = new AbortController();
+    await bucket.acquire(controller.signal);
+    controller.abort();
+    expect(bucket.getState().queueLength).toBe(0);
+  });
+});

@@ -18,11 +18,22 @@ export const getPublicationsInput = z
     criteria: z
       .object({
         core_project_nums: z
-          .array(z.string().trim().min(3).transform((s) => s.toUpperCase()))
+          .array(
+            z
+              .string()
+              .trim()
+              .min(3)
+              // RePORTER matches core numbers case-sensitively, and a full number
+              // ("5R01GM123456-06") here matches nothing: normalize it to its core.
+              .transform((s) => {
+                const upper = s.toUpperCase();
+                return upper.includes('*') ? upper : (toCoreProjectNum(upper) ?? upper);
+              }),
+          )
           .min(1)
           .max(1000)
           .optional()
-          .describe('Core project numbers, e.g. "R01GM123456". Supports * wildcards ("R01GM1234*", "*GM123456").'),
+          .describe('Core project numbers, e.g. "R01GM123456" (full numbers are converted). Supports * wildcards ("R01GM1234*", "*GM123456").'),
         project_nums: z
           .array(z.string().trim().min(3))
           .min(1)

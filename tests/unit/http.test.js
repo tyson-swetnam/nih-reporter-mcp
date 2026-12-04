@@ -125,21 +125,21 @@ describe('HttpClient retries', () => {
     const { http, sleep } = client({ fetch });
     expect(await http.request(URL_, { json: {} })).toEqual({ ok: 1 });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(sleep.mock.calls).toEqual([[5000]]);
+    expect(sleep.mock.calls.map(([ms]) => [ms])).toEqual([[5000]]);
   });
 
   it('uses the backoff when Retry-After is shorter', async () => {
     const fetch = sequence(json({}, 429, { 'Retry-After': '0' }), json({ ok: 1 }));
     const { http, sleep } = client({ fetch });
     await http.request(URL_);
-    expect(sleep.mock.calls).toEqual([[1000]]);
+    expect(sleep.mock.calls.map(([ms]) => [ms])).toEqual([[1000]]);
   });
 
   it('caps Retry-After seconds at 30 s', async () => {
     const fetch = sequence(json({}, 429, { 'Retry-After': '120' }), json({ ok: 1 }));
     const { http, sleep } = client({ fetch });
     await http.request(URL_);
-    expect(sleep.mock.calls).toEqual([[30_000]]);
+    expect(sleep.mock.calls.map(([ms]) => [ms])).toEqual([[30_000]]);
   });
 
   it('honors Retry-After as an HTTP-date', async () => {
@@ -149,7 +149,7 @@ describe('HttpClient retries', () => {
     const fetch = sequence(json({}, 429, { 'Retry-After': new Date(now + 7_000).toUTCString() }), json({ ok: 1 }));
     const { http, sleep } = client({ fetch });
     await http.request(URL_);
-    expect(sleep.mock.calls).toEqual([[7_000]]);
+    expect(sleep.mock.calls.map(([ms]) => [ms])).toEqual([[7_000]]);
   });
 
   it('caps an HTTP-date Retry-After at 30 s and treats past dates as 0', async () => {
@@ -163,14 +163,14 @@ describe('HttpClient retries', () => {
     );
     const { http, sleep } = client({ fetch });
     await http.request(URL_);
-    expect(sleep.mock.calls).toEqual([[30_000], [2_000]]);
+    expect(sleep.mock.calls.map(([ms]) => [ms])).toEqual([[30_000], [2_000]]);
   });
 
   it('ignores an unparseable Retry-After header', async () => {
     const fetch = sequence(json({}, 429, { 'Retry-After': 'soon-ish' }), json({ ok: 1 }));
     const { http, sleep } = client({ fetch });
     await http.request(URL_);
-    expect(sleep.mock.calls).toEqual([[1000]]);
+    expect(sleep.mock.calls.map(([ms]) => [ms])).toEqual([[1000]]);
   });
 
   it('throws RATE_LIMIT with retryAfterMs once retries are exhausted', async () => {
@@ -367,7 +367,8 @@ describe('HttpClient caller cancellation', () => {
     expect(error.code).toBe(ErrorCodes.API_ERROR);
     expect(error.message).toContain('cancelled');
     expect(error.retryable).toBe(false);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    // Fails before touching the rate limiter or the network.
+    expect(fetch).not.toHaveBeenCalled();
     expect(sleep).not.toHaveBeenCalled();
   });
 

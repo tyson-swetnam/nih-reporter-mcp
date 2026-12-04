@@ -4,7 +4,7 @@ An [MCP](https://modelcontextprotocol.io) server for the [NIH RePORTER API](http
 
 - Five read-only tools. Each has strict input validation and typed `structuredContent` output.
 - Two reference resources and three prompt templates for common research workflows.
-- Runs over stdio (Claude Desktop, Claude Code and other MCP clients) or as a stateless Streamable HTTP server.
+- Runs over stdio (Claude Desktop, Claude Code and other MCP clients) or as a Streamable HTTP server with sessions.
 - Enforces NIH's limit of 1 request per second, caches responses for an hour, and retries transient failures.
 - Works around the RePORTER API's silent-failure traps (see [How NIH API quirks are handled](#how-nih-api-quirks-are-handled)).
 
@@ -85,11 +85,12 @@ MCP_TRANSPORT=http MCP_HTTP_PORT=8080 node src/index.js
 
 | Route | Behavior |
 |---|---|
-| `POST /mcp` | MCP Streamable HTTP endpoint (stateless: no session IDs) |
-| `GET /mcp`, `DELETE /mcp` | 405, because there are no server-initiated streams or sessions |
+| `POST /mcp` | MCP Streamable HTTP endpoint. `initialize` (without `Mcp-Session-Id`) opens a session; later requests carry the header. |
+| `GET /mcp` | Server-to-client SSE stream for a session (needs `Mcp-Session-Id`) |
+| `DELETE /mcp` | Ends a session |
 | `GET /healthz` | `{"status":"ok","name":"nih-reporter-mcp","version":"2.0.0"}` |
 
-Each request gets a fresh MCP server instance. The rate limiter and cache are shared across requests, so the 1 req/s NIH limit holds for the whole process. `--port` and `--host` override `MCP_HTTP_PORT` and `MCP_HTTP_HOST`.
+Each session gets its own MCP server instance, so cancelling a tool call (`notifications/cancelled`) stops its NIH requests. Idle sessions close after `MCP_HTTP_SESSION_TTL_MS` (30 minutes). The rate limiters and caches are shared by all sessions, so the 1 req/s NIH limit holds for the whole process. Requests with a browser `Origin` other than localhost (or `MCP_HTTP_ALLOWED_ORIGINS`) get 403. `--port` and `--host` override `MCP_HTTP_PORT` and `MCP_HTTP_HOST`.
 
 Connect Claude Code to a running HTTP server:
 
@@ -146,7 +147,7 @@ The valid codes are listed in the `nih-reporter://reference/codes` resource.
 | `criteria` | object | required | The same criteria as `search_awards`. Subprojects are excluded unless you set `exclude_subprojects: false` or `sub_project_only: true`. |
 | `group_by` | array (1-5) | `["fiscal_year", "admin_ic"]` | Any of `fiscal_year`, `admin_ic`, `organization`, `org_state`, `org_country`, `activity_code`, `funding_mechanism`, `organization_type`, `contact_pi` |
 | `top_n` | 1-100 | 15 | Groups returned per dimension, largest first. `fiscal_year` always returns every year. |
-| `max_records` | 1-10,000 | 2000 | Records analyzed, most recent first, at 500 per request (about 1 request per second). `meta.complete` reports whether every match was covered. |
+| `max_records` | 1-10,000 | 2000 | Records analyzed, newest applications first (by appl_id), at 500 per request (about 1 request per second). `meta.complete` reports whether every match was covered. |
 
 The tool sends MCP progress notifications when the client supplies a `progressToken`.
 
@@ -169,7 +170,7 @@ The tool sends MCP progress notifications when the client supplies a `progressTo
 | `organization` | string | none | Organization name (every word must appear) |
 | `org_states` | string[] | none | 2-letter codes |
 | `fiscal_years` | integer[] | none | |
-| `max_records` | 1-2000 | 500 | Project-year records scanned, most recent first. `meta.complete` reports coverage. |
+| `max_records` | 1-2000 | 500 | Project-year records scanned, newest applications first (by appl_id). `meta.complete` reports coverage. |
 | `include_projects` | boolean | `false` | Adds each investigator's projects (the latest year per core project) |
 
 ### `get_publications`
@@ -318,12 +319,18 @@ Every setting is optional and comes from an environment variable. The server rea
 | `NCBI_API_KEY` | unset | Optional NCBI key. It raises the PubMed request rate from about 2.5/s to 9/s. |
 | `NCBI_EMAIL` | unset | Optional contact email for NCBI. It is sent only if you set it. |
 | `NCBI_TIMEOUT` | `30000` | PubMed and iCite timeout in ms |
-| `CACHE_ENABLED` | `true` | In-memory LRU cache shared by RePORTER, PubMed and iCite responses |
+| `CACHE_ENABLED` | `true` | In-memory LRU caches: one for RePORTER responses, one for per-PMID PubMed and iCite data |
 | `CACHE_TTL` | `3600000` | Cache lifetime in ms (1 hour) |
-| `CACHE_MAX_SIZE` | `500` | Maximum number of cache entries |
+| `CACHE_MAX_SIZE` | `500` | Maximum number of cached RePORTER responses |
+| `CACHE_MAX_BYTES` | `50000000` | Approximate memory cap for cached RePORTER responses (JSON bytes) |
+| `CACHE_PMID_MAX_SIZE` | `10000` | Maximum per-PMID PubMed / iCite cache entries |
 | `MCP_TRANSPORT` | stdio | Set to `http` to start HTTP mode, same as `--http` |
 | `MCP_HTTP_PORT` | `3000` | HTTP port (`--port` overrides it) |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP bind address (`--host` overrides it) |
+| `MCP_HTTP_ALLOWED_ORIGINS` | none | Extra browser origins allowed to call `/mcp`, comma-separated (localhost origins are always allowed) |
+| `MCP_HTTP_ALLOWED_HOSTS` | none | `Host` header allow-list, comma-separated. Set it when binding to a non-localhost address. |
+| `MCP_HTTP_SESSION_TTL_MS` | `1800000` | Idle time after which an HTTP session is closed |
+| `MCP_HTTP_MAX_SESSIONS` | `100` | Maximum open HTTP sessions; new ones get 503 |
 | `DOTENV_PATH` | `.env` | Env file to load, resolved against the working directory |
 
 ## How NIH API quirks are handled

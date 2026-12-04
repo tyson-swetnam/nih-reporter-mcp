@@ -83,3 +83,34 @@ describe('get_publications PMID validation', () => {
     expect(JSON.stringify(result.error.issues)).toMatch(/PMIDs must be positive integers|too small|integer|Too small/i);
   });
 });
+
+describe('production client wiring (createClients with only fetch injected)', () => {
+  it('shares one rate limiter per API, enables caches and keeps PMID entries in their own cache', async () => {
+    const { createClients: make } = await import('../../src/server.js');
+    const { loadConfig: load } = await import('../../src/config.js');
+    const clients = make(load({}), { fetch: async () => new Response('{}') });
+    expect(clients.cache.enabled).toBe(true);
+    expect(clients.pmidCache.enabled).toBe(true);
+    expect(clients.reporter.cache).toBe(clients.cache);
+    expect(clients.pubmed.cache).toBe(clients.pmidCache);
+    expect(clients.icite.cache).toBe(clients.pmidCache);
+    expect(clients.pmidCache).not.toBe(clients.cache);
+    expect(clients.reporter.rateLimiter.getState()).toMatchObject({ capacity: 1, refillRate: 1 });
+  });
+
+  it('applies RATE_LIMIT_* settings to the RePORTER limiter', async () => {
+    const { createClients: make } = await import('../../src/server.js');
+    const { loadConfig: load } = await import('../../src/config.js');
+    const clients = make(load({ RATE_LIMIT_REQUESTS_PER_SECOND: '0.5', RATE_LIMIT_BURST_CAPACITY: '3' }), { fetch: async () => new Response('{}') });
+    expect(clients.reporter.rateLimiter.getState()).toMatchObject({ capacity: 3, refillRate: 0.5 });
+  });
+
+  it('PubMed enrichment of many PMIDs does not evict cached RePORTER responses', async () => {
+    const { createClients: make } = await import('../../src/server.js');
+    const { loadConfig: load } = await import('../../src/config.js');
+    const clients = make(load({ CACHE_MAX_SIZE: '5' }), { fetch: async () => new Response('{}') });
+    clients.cache.set('reporter:x', { ok: true });
+    for (let i = 0; i < 50; i += 1) clients.pmidCache.set(`pubmed:${i}`, { i });
+    expect(clients.cache.get('reporter:x')).toEqual({ ok: true });
+  });
+});

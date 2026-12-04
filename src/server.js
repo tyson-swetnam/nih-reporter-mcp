@@ -25,12 +25,17 @@ Each project record is one fiscal year of a grant; core project numbers (e.g. R0
 Read the resource nih-reporter://guide/search for matching rules and limits.`;
 
 /**
- * Create the shared API clients (one rate limiter + cache per process).
+ * Create the shared API clients (one rate limiter per API and the caches, per process).
  * @param {ReturnType<typeof loadConfig>} config
  * @param {object} [overrides] - Injectable fetch/sleep/clients for tests
  */
 export function createClients(config = loadConfig(), overrides = {}) {
+  // Separate caches: per-PMID enrichment entries must not evict RePORTER responses.
   const cache = overrides.cache ?? new ResponseCache(config.cache);
+  const pmidCache =
+    overrides.pmidCache ??
+    overrides.cache ??
+    new ResponseCache({ enabled: config.cache.enabled, ttlMs: config.cache.ttlMs, maxEntries: config.cache.pmidMaxEntries });
   const reporter =
     overrides.reporter ??
     new ReporterClient({
@@ -48,7 +53,7 @@ export function createClients(config = loadConfig(), overrides = {}) {
         email: config.ncbi.email,
         tool: config.ncbi.tool,
         timeoutMs: config.ncbi.timeoutMs,
-        cache,
+        cache: pmidCache,
         fetch: overrides.fetch,
         sleep: overrides.sleep,
         rateLimiter: overrides.rateLimiter,
@@ -56,8 +61,8 @@ export function createClients(config = loadConfig(), overrides = {}) {
     : undefined;
   const icite =
     overrides.icite ??
-    new ICiteClient({ cache, fetch: overrides.fetch, sleep: overrides.sleep, rateLimiter: overrides.rateLimiter, timeoutMs: config.ncbi.timeoutMs });
-  return { cache, reporter, pubmed, icite };
+    new ICiteClient({ cache: pmidCache, fetch: overrides.fetch, sleep: overrides.sleep, rateLimiter: overrides.rateLimiter, timeoutMs: config.ncbi.timeoutMs });
+  return { cache, pmidCache, reporter, pubmed, icite };
 }
 
 /**

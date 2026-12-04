@@ -227,3 +227,43 @@ describe('ResponseCache.key / stableStringify', () => {
     expect(ResponseCache.key('projects', { a: 1 })).not.toBe(ResponseCache.key('publications', { a: 1 }));
   });
 });
+
+describe('ResponseCache single-flight', () => {
+  it('concurrent identical wraps share one computation and get independent copies', async () => {
+    const cache = new ResponseCache();
+    let resolve;
+    const compute = vi.fn(() => new Promise((r) => (resolve = r)));
+    const calls = [cache.wrap('k', compute), cache.wrap('k', compute), cache.wrap('k', compute)];
+    expect(compute).toHaveBeenCalledTimes(1);
+    resolve({ n: 1 });
+    const [a, b, c] = await Promise.all(calls);
+    expect(a).toEqual({ n: 1 });
+    a.n = 99;
+    expect(b).toEqual({ n: 1 });
+    expect(c).toEqual({ n: 1 });
+    expect(cache.inflight.size).toBe(0);
+  });
+
+  it('a shared failure rejects every waiter and is not cached', async () => {
+    const cache = new ResponseCache();
+    const compute = vi.fn(async () => {
+      throw new Error('boom');
+    });
+    const results = await Promise.allSettled([cache.wrap('k', compute), cache.wrap('k', compute)]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect(compute).toHaveBeenCalledTimes(1);
+    expect(cache.inflight.size).toBe(0);
+    await expect(cache.wrap('k', async () => 'ok')).resolves.toBe('ok');
+  });
+});
+
+describe('ResponseCache maxBytes', () => {
+  it('evicts by approximate JSON size when maxBytes is set', () => {
+    const cache = new ResponseCache({ maxEntries: 100, maxBytes: 250 });
+    cache.set('a', 'x'.repeat(100));
+    cache.set('b', 'y'.repeat(100));
+    cache.set('c', 'z'.repeat(100));
+    expect(cache.get('a')).toBeUndefined();
+    expect(cache.get('c')).toBe('z'.repeat(100));
+  });
+});

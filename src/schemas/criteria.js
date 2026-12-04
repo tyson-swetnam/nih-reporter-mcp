@@ -88,16 +88,23 @@ const nameString = nonEmptyString.refine((s) => HAS_NAME_CHAR.test(s), 'Name mus
 const nameObject = z
   .object({
     any_name: nameString.optional().describe('Matches first, middle or last name; tokens are ANDed substrings. "Last, First" is split automatically.'),
-    first_name: nonEmptyString.optional(),
-    middle_name: nonEmptyString.optional(),
-    last_name: nonEmptyString.optional(),
+    first_name: nameString.optional(),
+    middle_name: nameString.optional(),
+    last_name: nameString.optional(),
   })
   .strict()
   .refine((n) => n.any_name || n.first_name || n.last_name, { message: 'Provide any_name, first_name or last_name' });
 
+/** A name is usable only if normalization leaves a first, last or any name (RePORTER ignores an empty name object). */
+export const isUsableName = (name) => {
+  const n = toNameCriteria(name);
+  return [n.any_name, n.first_name, n.last_name].some((v) => typeof v === 'string' && HAS_NAME_CHAR.test(v));
+};
+const usableName = (schema) => schema.refine(isUsableName, 'Name has no usable part; use "First Last" or "Last, First"');
+
 const personNames = (who) =>
   z
-    .array(z.union([nameString, nameObject]))
+    .array(z.union([usableName(nameString), usableName(nameObject)]))
     .min(1)
     .max(50)
     .describe(
@@ -285,7 +292,10 @@ const clean = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''
 
 /** "Smith, John A" -> {last_name, first_name, middle_name} (RePORTER's any_name matches nothing when it contains a comma). */
 function splitCommaName(name) {
-  const [last, rest = ''] = name.split(',', 2).map(clean);
+  // Split at the FIRST comma; later commas ("Smith, John, Jr") become spaces.
+  const i = name.indexOf(',');
+  const last = clean(name.slice(0, i));
+  const rest = clean(name.slice(i + 1).replace(/,/g, ' '));
   const [first, ...middle] = rest.split(' ').filter(Boolean);
   const out = {};
   if (last) out.last_name = last;
@@ -414,7 +424,7 @@ export const projectSortSchema = z
   .object({
     field: z
       .enum(Object.keys(PROJECT_SORT_FIELDS))
-      .describe('Sort field. Text searches are relevance-ranked when no sort is given.'),
+      .describe('Sort field. Without a sort, text searches are relevance-ranked and other searches list the newest applications first (appl_id desc).'),
     order: z.enum(['asc', 'desc']).default('desc'),
   })
   .strict();

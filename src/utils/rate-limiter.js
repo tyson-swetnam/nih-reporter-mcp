@@ -32,16 +32,32 @@ export class TokenBucket {
 
   /**
    * Wait until a token is available, then consume it.
+   * A waiter whose signal aborts leaves the queue without consuming a token.
+   * @param {AbortSignal} [signal]
    * @returns {Promise<void>}
    */
-  acquire() {
+  acquire(signal) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     this.refill();
     if (this.queue.length === 0 && this.tokens >= 1) {
       this.tokens -= 1;
       return Promise.resolve();
     }
-    return new Promise((resolve) => {
-      this.queue.push(resolve);
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject, signal, onAbort: null };
+      if (signal) {
+        waiter.onAbort = () => {
+          const index = this.queue.indexOf(waiter);
+          if (index !== -1) this.queue.splice(index, 1);
+          if (this.queue.length === 0 && this.timer) {
+            clearTimeout(this.timer);
+            this.timer = null;
+          }
+          reject(signal.reason);
+        };
+        signal.addEventListener('abort', waiter.onAbort, { once: true });
+      }
+      this.queue.push(waiter);
       this.schedule();
     });
   }
@@ -62,7 +78,9 @@ export class TokenBucket {
     this.refill();
     while (this.queue.length > 0 && this.tokens >= 1) {
       this.tokens -= 1;
-      this.queue.shift()();
+      const waiter = this.queue.shift();
+      if (waiter.onAbort) waiter.signal.removeEventListener('abort', waiter.onAbort);
+      waiter.resolve();
     }
     this.schedule();
   }

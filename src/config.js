@@ -24,6 +24,13 @@ const bool = (value, fallback) => {
   return !['false', '0', 'no', 'off'].includes(String(value).trim().toLowerCase());
 };
 
+/** Comma-separated list -> trimmed non-empty strings. */
+const list = (value) =>
+  String(value ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+
 export const SERVER_NAME = 'nih-reporter-mcp';
 export const SERVER_VERSION = '2.0.0';
 
@@ -60,10 +67,20 @@ export function loadConfig(env = process.env) {
       enabled: bool(env.CACHE_ENABLED, true),
       ttlMs: Math.max(0, Math.round(num(env.CACHE_TTL, 3_600_000))),
       maxEntries: Math.max(0, Math.floor(num(env.CACHE_MAX_SIZE, 500))),
+      // Approximate memory cap for cached RePORTER responses (JSON bytes).
+      maxBytes: pos(env.CACHE_MAX_BYTES, 50_000_000, { integer: true }),
+      // Per-PMID PubMed / iCite entries are small; keep many in their own cache.
+      pmidMaxEntries: Math.max(0, Math.floor(num(env.CACHE_PMID_MAX_SIZE, 10_000))),
     },
     http: {
       port: pos(env.MCP_HTTP_PORT, 3000, { integer: true }),
       host: env.MCP_HTTP_HOST || '127.0.0.1',
+      // Extra browser origins allowed to call /mcp (localhost origins are always allowed).
+      allowedOrigins: list(env.MCP_HTTP_ALLOWED_ORIGINS),
+      // Host header allow-list; required for Host validation on non-localhost binds.
+      allowedHosts: list(env.MCP_HTTP_ALLOWED_HOSTS),
+      sessionTtlMs: pos(env.MCP_HTTP_SESSION_TTL_MS, 1_800_000, { integer: true }),
+      maxSessions: pos(env.MCP_HTTP_MAX_SESSIONS, 100, { integer: true }),
     },
   };
 }

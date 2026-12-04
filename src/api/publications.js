@@ -29,9 +29,9 @@ export async function findPublications({ reporter, pubmed, icite }, { criteria, 
   const response = await reporter.searchPublications(body, { signal });
 
   const byPmid = new Map();
-  for (const row of response.results) {
+  const addRow = (row) => {
     const pmid = Number(row.pmid);
-    if (!Number.isInteger(pmid)) continue;
+    if (!Number.isInteger(pmid)) return;
     let pub = byPmid.get(pmid);
     if (!pub) {
       pub = { pmid, core_project_nums: [], appl_ids: [], pubmed_url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` };
@@ -39,6 +39,23 @@ export async function findPublications({ reporter, pubmed, icite }, { criteria, 
     }
     if (row.coreproject && !pub.core_project_nums.includes(row.coreproject)) pub.core_project_nums.push(row.coreproject);
     if (Number.isInteger(row.applid) && !pub.appl_ids.includes(row.applid)) pub.appl_ids.push(row.applid);
+  };
+  response.results.forEach(addRow);
+
+  // Pages are cut by link row, so the first / last PMID on a page may have
+  // more link rows on the neighbouring page. Fetch those PMIDs' rows (same
+  // criteria, so the AND with pmids still holds) to report complete links.
+  const rows = response.results.filter((r) => Number.isInteger(Number(r.pmid)));
+  const total = Number.isFinite(response.meta?.total) ? response.meta.total : 0;
+  const boundary = new Set();
+  if (rows.length && offset > 0) boundary.add(Number(rows[0].pmid));
+  if (rows.length === limit && offset + limit < total) boundary.add(Number(rows.at(-1).pmid));
+  if (boundary.size) {
+    const extra = await reporter.searchPublications(
+      { criteria: { ...criteria, pmids: [...boundary] }, offset: 0, limit: 500, sort_field: 'pmid', sort_order: sortOrder },
+      { signal },
+    );
+    extra.results.forEach(addRow);
   }
   const publications = [...byPmid.values()];
 

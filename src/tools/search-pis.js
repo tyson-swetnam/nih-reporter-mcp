@@ -6,18 +6,18 @@
  */
 import * as z from 'zod';
 import { fiscalYear, nonEmptyString, toolResult } from '../schemas/common.js';
-import { buildProjectCriteria, toNameCriteria } from '../schemas/criteria.js';
+import { buildProjectCriteria, isUsableName, toNameCriteria } from '../schemas/criteria.js';
 import { searchPIsOutput } from '../schemas/outputs.js';
 import { toProjectSummary } from '../api/transformers.js';
 import { SUMMARY_INCLUDE_FIELDS } from './search-awards.js';
 import { toolErrorResult } from '../utils/errors.js';
-
-const PAGE = 500;
+import { scanProjects } from '../api/paging.js';
 
 export const searchPIsInput = z
   .object({
     pi_name: nonEmptyString
       .max(200)
+      .refine(isUsableName, 'Name has no usable part; use "First Last", "Last, First" or a last name')
       .optional()
       .describe('Investigator name: "First Last", "Last, First" or a last name. Case-insensitive; each word matches as a substring.'),
     pi_profile_id: z.number().int().positive().optional().describe('NIH PI profile ID (exact)'),
@@ -50,7 +50,8 @@ function nameTokens(name) {
 }
 
 function matchesQuery(pi, tokens, criteria) {
-  if (!tokens) return true;
+  // Fail closed: an empty query must never match everyone.
+  if (!tokens?.length || !(criteria?.any_name || criteria?.last_name || criteria?.first_name)) return false;
   const full = `${pi.first_name ?? ''} ${pi.middle_name ?? ''} ${pi.last_name ?? ''} ${pi.full_name ?? ''}`.toLowerCase();
   if (criteria.any_name) return tokens.every((t) => full.includes(t));
   const has = (field, value) => !value || String(pi[field] ?? '').toLowerCase().includes(value.toLowerCase());
@@ -82,18 +83,12 @@ export function createSearchPIsTool({ reporter }) {
         if (args.fiscal_years) toolCriteria.fiscal_years = args.fiscal_years;
         const criteria = buildProjectCriteria(toolCriteria);
 
-        const records = [];
-        let total = 0;
-        for (let offset = 0; offset < args.max_records; offset += PAGE) {
-          const limit = Math.min(PAGE, args.max_records - offset);
-          const page = await reporter.searchProjects(
-            { criteria, include_fields: [...SUMMARY_INCLUDE_FIELDS], offset, limit, sort_field: 'fiscal_year', sort_order: 'desc' },
-            { signal },
-          );
-          total = page.meta?.total ?? 0;
-          records.push(...page.results);
-          if (page.results.length < limit || records.length >= total) break;
-        }
+        const { records, total } = await scanProjects(reporter, {
+          criteria,
+          includeFields: [...SUMMARY_INCLUDE_FIELDS],
+          maxRecords: args.max_records,
+          signal,
+        });
 
         const nameCriteria = args.pi_name ? toNameCriteria(args.pi_name) : null;
         const tokens = args.pi_name ? nameTokens(args.pi_name) : null;

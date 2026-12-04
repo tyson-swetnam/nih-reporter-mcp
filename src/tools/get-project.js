@@ -9,6 +9,7 @@ import { findPublications } from '../api/publications.js';
 import { toDate, toProjectDetail, toProjectSummary } from '../api/transformers.js';
 import { SUMMARY_INCLUDE_FIELDS } from './search-awards.js';
 import { NIHReporterError, ErrorCodes, toolErrorResult } from '../utils/errors.js';
+import { scanProjects } from '../api/paging.js';
 
 const HISTORY_LIMIT = 100;
 const PAGE = 500;
@@ -96,26 +97,18 @@ export function createGetProjectTool({ reporter, pubmed, icite }) {
         // 2. Fiscal-year history for the core project (same subproject, if any).
         let historyRecords = records;
         const queriedByCore = args.project_number && core && args.project_number.trim().toUpperCase() === core.toUpperCase();
-        if (core && !queriedByCore) {
+        // A core-number query already returned the history, unless it was truncated.
+        const primaryTotal = Number.isFinite(primary.meta?.total) ? primary.meta.total : primary.results.length;
+        if (core && (!queriedByCore || primaryTotal > primary.results.length)) {
           if (raw.subproject_id) {
-            historyRecords = [];
-            let total = 0;
-            for (let offset = 0; offset < MAX_SUBPROJECT_HISTORY_ROWS; offset += PAGE) {
-              const page = await reporter.searchProjects(
-                {
-                  criteria: { project_nums: [core], sub_project_only: true },
-                  include_fields: HISTORY_FIELDS,
-                  offset,
-                  limit: PAGE,
-                  sort_field: 'fiscal_year',
-                  sort_order: 'desc',
-                },
-                { signal },
-              );
-              total = page.meta?.total ?? 0;
-              historyRecords.push(...page.results);
-              if (page.results.length < PAGE || historyRecords.length >= total) break;
-            }
+            const scan = await scanProjects(reporter, {
+              criteria: { project_nums: [core], sub_project_only: true },
+              includeFields: HISTORY_FIELDS,
+              maxRecords: MAX_SUBPROJECT_HISTORY_ROWS,
+              signal,
+            });
+            historyRecords = scan.records;
+            const total = scan.total;
             if (historyRecords.length < total) {
               notes.push(
                 `Subproject history covers the ${historyRecords.length} most recent of ${total} subproject records of ${core}; older fiscal years may be missing.`,
@@ -142,7 +135,7 @@ export function createGetProjectTool({ reporter, pubmed, icite }) {
           .sort(byFiscalYearDesc)
           .map(toHistoryRow);
         if (records.length > 1 && !args.appl_id) {
-          notes.push(`"${args.project_number}" matched ${records.length} fiscal-year records; showing the most recent (FY ${raw.fiscal_year}).`);
+          notes.push(`"${args.project_number}" matched ${primaryTotal} fiscal-year records; showing the most recent (FY ${raw.fiscal_year}).`);
         }
 
         const result = { project, fiscal_year_history, notes };

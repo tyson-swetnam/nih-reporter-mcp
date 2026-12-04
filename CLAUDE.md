@@ -118,16 +118,20 @@ Never write to stdout in stdio mode, because stdout carries the JSON-RPC stream.
 
 ```
 src/index.js      CLI (parseArgs: --http, --port, --host, -h), loads .env (DOTENV_PATH or ./.env),
-                  loadConfig(process.env), createClients(), then stdio or stateless HTTP transport
-src/server.js     createClients(config, overrides) -> { cache, reporter, pubmed?, icite }
+                  loadConfig(process.env), createClients(), then stdio or HTTP transport
+src/http-app.js   createHttpApp(): Streamable HTTP with sessions (Mcp-Session-Id -> McpServer+transport map,
+                  idle sweep, session cap), Origin check, JSON-RPC error middleware
+src/server.js     createClients(config, overrides) -> { cache, pmidCache, reporter, pubmed?, icite }
                   createServer(config, clients) -> McpServer with 5 tools, 2 resources, 3 prompts, INSTRUCTIONS
 src/config.js     every env var with defaults (the single source of truth for configuration)
 src/schemas/      common.js (zod helpers, pagination, toolResult), criteria.js (project criteria schema +
                   buildProjectCriteria translation + sort whitelist + code lists), outputs.js (outputSchemas)
 src/tools/*.js    one factory per tool: createXTool(clients) -> { name, config, handler }
-src/api/          http.js (fetch, timeouts, retries, error mapping), reporter-client.js, pubmed-client.js,
+src/api/          http.js (fetch, timeouts, retries, error mapping), reporter-client.js, paging.js (scanProjects:
+                  multi-page scans sorted by appl_id, deduped), pubmed-client.js,
                   icite-client.js, publications.js (RePORTER -> PubMed -> iCite pipeline), transformers.js
-src/utils/        cache.js (LRU+TTL, stable keys), rate-limiter.js (FIFO token bucket), errors.js
+src/utils/        cache.js (LRU+TTL, byte cap, single-flight wrap, stable keys), rate-limiter.js (FIFO token
+                  bucket; acquire(signal) drops cancelled waiters), errors.js
 src/resources.js  nih-reporter://guide/search (markdown), nih-reporter://reference/codes (JSON)
 src/prompts.js    investigator_portfolio, institution_funding_overview, research_topic_landscape
 ```
@@ -145,22 +149,23 @@ src/prompts.js    investigator_portfolio, institution_funding_overview, research
 **RePORTER endpoints:** there are only two, `POST /v2/projects/search` and `POST /v2/publications/search`. There is no GET-by-ID and no organizations endpoint. `get_project` is a search on `project_nums` or `appl_ids`.
 
 **Shared clients:**
-- One `ResponseCache` (default TTL 1 h, 500 entries) is shared by RePORTER, PubMed and iCite. RePORTER entries are keyed by path plus a stable-stringified body; PubMed and iCite entries are cached per PMID.
+- Two `ResponseCache`s (default TTL 1 h): `cache` for RePORTER responses (500 entries, ~50 MB cap), keyed by path plus a stable-stringified body; and `pmidCache` (10,000 entries) for per-PMID PubMed and iCite data, so enrichment cannot evict searches. `wrap()` is single-flight: concurrent identical requests share one upstream call.
 - Each API has its own token bucket:
   - RePORTER: 1 req/s, burst 1 (configurable).
   - PubMed: 2.5 req/s, or 9 req/s with `NCBI_API_KEY`.
   - iCite: 2 req/s.
-- In HTTP mode, every request builds a new `McpServer` but reuses the same clients, so the limits hold for the whole process.
+- In HTTP mode, every session has its own `McpServer` but all reuse the same clients, so the limits hold for the whole process. Sessions exist so `notifications/cancelled` reaches the server that owns the request.
+- Multi-page scans go through `scanProjects()` (`src/api/paging.js`), which sorts by `appl_id` desc. Never page on a non-unique sort key such as `fiscal_year`: ties reorder between requests, so pages overlap or skip records.
 
-**Retries:** 429, 502, 503, 504, timeouts and network errors are retried with exponential back-off from 1 s: RePORTER up to `NIH_API_MAX_RETRIES` times (default 3), PubMed and iCite a fixed 2 times. `Retry-After` is honored up to 30 s. HTTP 500 is **not** retried, because RePORTER returns 500 for deterministic request errors such as a bad sort field. Caller cancellation (`extra.signal`) is propagated to `fetch`.
+**Retries:** 429, 502, 503, 504, timeouts and network errors are retried with exponential back-off from 1 s: RePORTER up to `NIH_API_MAX_RETRIES` times (default 3), PubMed and iCite a fixed 2 times. `Retry-After` is honored up to 30 s. HTTP 500 is **not** retried, because RePORTER returns 500 for deterministic request errors such as a bad sort field. Caller cancellation (`extra.signal`) is propagated to the rate-limiter queue, the back-off sleep and `fetch`.
 
 **Error codes** (`src/utils/errors.js`): `INVALID_PARAMS`, `API_ERROR`, `RATE_LIMIT`, `TIMEOUT`, `NOT_FOUND`, `NETWORK_ERROR`, plus `INTERNAL_ERROR` for non-`NIHReporterError` exceptions.
 
 **Configuration** (all optional; see `.env.example`):
 - RePORTER: `NIH_API_BASE_URL`, `NIH_API_TIMEOUT` (60000), `NIH_API_MAX_RETRIES` (3), `RATE_LIMIT_REQUESTS_PER_SECOND` (1), `RATE_LIMIT_BURST_CAPACITY` (1)
 - NCBI and iCite: `NCBI_ENRICHMENT_ENABLED` (true), `NCBI_EUTILS_BASE_URL`, `NCBI_API_KEY`, `NCBI_EMAIL` (never sent unless set), `NCBI_TIMEOUT` (30000; also used for iCite)
-- Cache: `CACHE_ENABLED`, `CACHE_TTL` (3600000), `CACHE_MAX_SIZE` (500)
-- Server: `MCP_TRANSPORT=http`, `MCP_HTTP_PORT` (3000), `MCP_HTTP_HOST` (127.0.0.1), `DOTENV_PATH`
+- Cache: `CACHE_ENABLED`, `CACHE_TTL` (3600000), `CACHE_MAX_SIZE` (500), `CACHE_MAX_BYTES` (50000000), `CACHE_PMID_MAX_SIZE` (10000)
+- Server: `MCP_TRANSPORT=http`, `MCP_HTTP_PORT` (3000), `MCP_HTTP_HOST` (127.0.0.1), `MCP_HTTP_ALLOWED_ORIGINS`, `MCP_HTTP_ALLOWED_HOSTS`, `MCP_HTTP_SESSION_TTL_MS` (1800000), `MCP_HTTP_MAX_SESSIONS` (100), `DOTENV_PATH`
 
 ## NIH RePORTER API: Key Gotchas
 
@@ -236,7 +241,7 @@ Use `/agents mcp-server-architect` when you need expert guidance on:
 
 ## Project Status
 
-**Current state:** v2.0.0 is implemented. Five tools, two resources and three prompts are available over stdio and stateless Streamable HTTP. The v1 documentation is archived in `docs/archive/v1/` and is kept for history only; don't treat it as current. Breaking changes and the v1-to-v2 parameter migration table are in `CHANGELOG.md`.
+**Current state:** v2.0.0 is implemented. Five tools, two resources and three prompts are available over stdio and Streamable HTTP (with sessions). The v1 documentation is archived in `docs/archive/v1/` and is kept for history only; don't treat it as current. Breaking changes and the v1-to-v2 parameter migration table are in `CHANGELOG.md`.
 
 **Possible next steps:**
 - Watch for RePORTER API changes. Re-run `npm run test:live` periodically (off-hours).

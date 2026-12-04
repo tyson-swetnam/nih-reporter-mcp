@@ -274,7 +274,7 @@ Sorting by `project_num` or `project_title` is not possible; the API returns HTT
 - Makes one `POST /v2/projects/search` request.
 - With `detail: "summary"`, the request sets `include_fields` to the 16 PascalCase fields needed for a summary, which keeps responses small. With `"full"`, every field is requested.
 - With a `text_search` and no `sort`, results are ranked by relevance (`meta.sorted_by_relevance: true`). An explicit `sort` overrides relevance.
-- Without a `sort` or text search, the order is whatever RePORTER returns by default.
+- Without a `sort` or text search, results are sorted by `appl_id` descending (newest applications first; `meta.sort` is `"appl_id desc (default)"`). RePORTER's own default order is unspecified and can change between requests, so offset pages could overlap or skip records.
 - Subprojects are included unless you set `exclude_subprojects`.
 
 ### Output
@@ -329,9 +329,9 @@ Aggregate funding statistics for a project search: totals, mean and median award
 ### Behavior
 
 - **Subprojects are excluded by default.** Their amounts are already part of the parent award, so including them would double-count. Unless you set `exclude_subprojects` yourself (`false` includes them) or set `sub_project_only`, the server adds `exclude_subprojects: true` and says so in `meta.note`.
-- It fetches pages of 500 records sorted by `fiscal_year` descending, using a small `include_fields` list. It stops at `max_records` or at the end of the matches. At 1 request per second, 10,000 records means 20 requests, so at least 20 seconds.
+- It fetches pages of 500 records sorted by `appl_id` descending (newest applications first; a unique key, so pages never overlap), using a small `include_fields` list. Any record returned twice is counted once. It stops at `max_records` or at the end of the matches. At 1 request per second, 10,000 records means 20 requests, so at least 20 seconds.
 - If the client sends a `progressToken`, the server sends `notifications/progress` after each page.
-- When more records match than were analyzed, `complete` is `false`, the figures cover only the **most recent** records, and `meta.note` says so. For complete totals, narrow the criteria (for example, one fiscal year per call) or raise `max_records`.
+- When more records match than were analyzed, `complete` is `false`, the figures cover only the newest records (by application ID), and `meta.note` says so. For complete totals, narrow the criteria (for example, one fiscal year per call) or raise `max_records`.
 - A record with no `award_amount` (VA records, for example) counts in `records_without_amount` and adds 0 to the sums.
 
 ### Output
@@ -409,7 +409,7 @@ Requests are made in this order:
    - Nothing found returns a `NOT_FOUND` error.
    - The most recent fiscal year becomes `project`, a detail record. If a number matched several fiscal-year records, a note says which year is shown.
 2. **Fiscal-year history.**
-   - When the query was the core number itself, the records from step 1 are the history.
+   - When the query was the core number itself, the records from step 1 are the history, unless more records matched than step 1 returned; then the full history request below is made.
    - Otherwise (a full number or `appl_id`), more requests fetch the core number's records:
      - For a parent award: one request for up to 500 records with subprojects excluded. If there are more, a note says the history was truncated.
      - For a subproject: RePORTER cannot filter by `subproject_id`, so the server pages through all subproject records of the core (500 per request, up to 5,000 rows) and keeps those with the same `subproject_id`. If the cap is hit, a note says older fiscal years may be missing.
@@ -448,7 +448,7 @@ Give at least one of `pi_name` or `pi_profile_id`. If you give both, both filter
 
 | Parameter | Type | Default | Constraints / description |
 |---|---|---|---|
-| `pi_name` | string | | 1 to 200 chars. `"First Last"`, `"Last, First"` or a last name. Case-insensitive; each word is a substring match (see [Name matching](#name-matching)). |
+| `pi_name` | string | | 1 to 200 chars; must contain a letter or digit. `"First Last"`, `"Last, First"` or a last name. Only the first comma splits last from first name (`"Smith, John, Jr"` → last `Smith`, first `John`, middle `Jr`). Case-insensitive; each word is a substring match (see [Name matching](#name-matching)). |
 | `pi_profile_id` | int | | Positive. NIH PI profile ID (exact). |
 | `organization` | string | | Organization name; every word must appear (sent as `org_names`). |
 | `org_states` | string[] | | ≥ 1 item; 2-letter codes, uppercased. |
@@ -458,7 +458,7 @@ Give at least one of `pi_name` or `pi_profile_id`. If you give both, both filter
 
 ### Behavior
 
-- It pages through matching project records, most recent fiscal year first, 500 per request, until it reaches `max_records` or the end of the matches. Subprojects are included.
+- It pages through matching project records, newest applications first (sorted by `appl_id`), 500 per request, until it reaches `max_records` or the end of the matches. Subprojects are included.
 - From each record it keeps only the PIs who match the query. Co-PIs who don't match the name are not listed.
   - A `"Last, First"` query is checked against the last and first names.
   - Any other query requires every word to appear in the PI's name.
@@ -497,7 +497,7 @@ PubMed publications that acknowledge NIH-funded projects. RePORTER's publication
 | Parameter | Type | Default | Constraints / description |
 |---|---|---|---|
 | `criteria` | object (**required**) | | Give at least one of the four filters below. |
-| `criteria.core_project_nums` | string[] | | 1 to 1000; ≥ 3 chars; uppercased. Core numbers, e.g. `"R01GM123456"`. `*` wildcards work anywhere: `"R01GM1234*"`, `"*GM123456"`. |
+| `criteria.core_project_nums` | string[] | | 1 to 1000; ≥ 3 chars; uppercased. Core numbers, e.g. `"R01GM123456"`; a full number such as `"5R01GM123456-06"` is converted to its core. `*` wildcards work anywhere: `"R01GM1234*"`, `"*GM123456"`. |
 | `criteria.project_nums` | string[] | | 1 to 1000; ≥ 3 chars. Full numbers such as `"5R01GM123456-06"`, converted to core numbers. A number that isn't recognizable returns `INVALID_PARAMS`; put wildcards and non-standard numbers in `core_project_nums`. |
 | `criteria.appl_ids` | int[] | | 1 to 100; positive. Converted to core project numbers through one project search first. If none match, returns `NOT_FOUND`. |
 | `criteria.pmids` | (int \| numeric string)[] | | 1 to 5000. PubMed IDs. Strings must be 1 to 9 digits. |
@@ -514,7 +514,7 @@ PubMed publications that acknowledge NIH-funded projects. RePORTER's publication
 
 1. If `appl_ids` were given, one project search finds their core numbers.
 2. `POST /v2/publications/search`, always sorted by `pmid` for stable paging. The default RePORTER sort gives ties in random order.
-3. Pagination counts **link rows**, not publications. One PMID funded by several matching projects appears as several rows, which are merged into one item. So a page can hold fewer items than `limit`; `meta.unique_pmids_in_page` gives the item count.
+3. Pagination counts **link rows**, not publications. One PMID funded by several matching projects appears as several rows, which are merged into one item. So a page can hold fewer items than `limit`; `meta.unique_pmids_in_page` gives the item count. When a page boundary cuts through a PMID's rows, one extra request fetches that PMID's remaining rows, so every item lists all of its matching projects (the PMID can then also appear at the edge of the neighbouring page).
 4. With `enrich` (and PubMed enrichment enabled; see `NCBI_ENRICHMENT_ENABLED`), PubMed ESummary is called by POST in batches of 200 PMIDs. Summaries are cached per PMID. A PMID that PubMed can't find gets `title: null`.
 5. With `include_citation_metrics`, iCite is called by GET in batches of 300 PMIDs, and the response is filtered to the requested PMIDs.
 6. If PubMed or iCite fails, the publications are still returned. `meta.enrichment_error` explains what failed, and `meta.enriched` is `false` if PubMed failed.

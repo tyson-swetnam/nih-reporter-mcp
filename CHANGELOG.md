@@ -29,8 +29,10 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
   - Analyzes up to 10,000 records and sends progress notifications. Subprojects are excluded by default.
 - **Streamable HTTP transport:**
   - Start it with `--http` or `MCP_TRANSPORT=http`.
-  - Stateless `POST /mcp` endpoint, plus `GET /healthz`. `--port`, `--host`, `MCP_HTTP_PORT` and `MCP_HTTP_HOST` set the address.
-  - The rate limiter and cache are shared across requests.
+  - `POST /mcp` / `GET /mcp` / `DELETE /mcp` with sessions (`Mcp-Session-Id`), plus `GET /healthz`. `--port`, `--host`, `MCP_HTTP_PORT` and `MCP_HTTP_HOST` set the address.
+  - Sessions let `notifications/cancelled` reach the server instance running the call, so a cancelled scan stops paging NIH. Idle sessions close after `MCP_HTTP_SESSION_TTL_MS` (30 min); `MCP_HTTP_MAX_SESSIONS` (100) caps open sessions.
+  - `Origin` is validated (localhost origins plus `MCP_HTTP_ALLOWED_ORIGINS`); `MCP_HTTP_ALLOWED_HOSTS` enables Host validation on non-localhost binds. Malformed or oversized bodies get JSON-RPC errors instead of Express's HTML error page.
+  - The rate limiters and caches are shared by all sessions.
 - **Resources:** `nih-reporter://guide/search` (how each filter matches, plus limits) and `nih-reporter://reference/codes` (valid codes).
 - **Prompts:** `investigator_portfolio`, `institution_funding_overview` and `research_topic_landscape`.
 - **Tool metadata:** titles, `readOnlyHint`/`idempotentHint`/`openWorldHint` annotations, and server instructions.
@@ -72,6 +74,12 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
   - RePORTER only returns `{coreproject, pmid, applid}` and ignores text, year and full-project-number filters. The server now sends only the criteria RePORTER supports.
   - Full project numbers are converted to core numbers, and appl_ids are resolved through a project search.
   - Results are sorted by PMID for stable pagination and enriched from PubMed.
+- **Stable paging:** multi-page scans (`summarize_awards`, `search_pis`, `get_project` subproject history) sorted by `fiscal_year`, which has tens of thousands of ties whose order can change between requests, so pages could overlap or skip records. They now sort by the unique `appl_id` (newest first) and drop any duplicate. `search_awards` without a sort or text search also defaults to `appl_id desc`.
+- **Names:** a name with no usable part (`","`, `".", {last_name: "*"}`) produced an empty criterion that RePORTER ignored, and `search_pis` then reported every PI on every scanned record. Such names are rejected, and `search_pis` matching fails closed. `"Smith, John, Jr"` now splits at the first comma instead of dropping text after the second.
+- **`get_project`:** a core-number query with more than 100 fiscal-year records truncated the history silently and reported the capped count; it now fetches the full history and reports the true count.
+- **`get_publications`:** a PMID whose link rows straddled a page boundary lost some of its projects; the boundary PMID's rows are now fetched. Full project numbers passed as `core_project_nums` (which matched nothing) are converted to core numbers.
+- **Cancellation:** a cancelled call kept its place in the rate-limiter queue and used up a 1-second slot, and retry back-off sleeps ignored cancellation. Cancelled waiters now leave the queue at once.
+- **Caching:** PubMed and iCite per-PMID entries shared the 500-entry RePORTER cache, so one large publication call evicted every cached search. They now have their own cache (`CACHE_PMID_MAX_SIZE`), the RePORTER cache has a byte cap (`CACHE_MAX_BYTES`), and concurrent identical requests share one upstream call.
 - **Transformers:** about 15 output fields read field names that do not exist in RePORTER responses. They now use the real names.
 - **RePORTER URLs:** `reporter_search_url` is built from `search_id`. The API's own `meta.properties.URL` is malformed.
 - **Error messages:** HTML-escaped RePORTER error messages are decoded.

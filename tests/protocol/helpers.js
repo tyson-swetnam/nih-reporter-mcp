@@ -119,6 +119,24 @@ function routeMatches(route, req) {
  * @property {Array<ReplySpec>} [replies] - Consumed in order; the last one repeats
  */
 
+/** RePORTER PascalCase include_fields name -> snake_case record key (e.g. ProjectDetailUrl -> project_detail_url). */
+export function includeFieldKey(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+}
+
+/**
+ * Emulate RePORTER's include_fields on a project-search reply: keep only the
+ * requested keys in each result (unknown names are silently dropped, like the
+ * real API). Without this, a wrong field list would go unnoticed in tests.
+ */
+function applyIncludeFields(req, reply) {
+  const fields = req.body?.include_fields;
+  if (req.path !== '/v2/projects/search' || !Array.isArray(fields) || !Array.isArray(reply?.json?.results)) return reply;
+  const keys = new Set(fields.map(includeFieldKey));
+  const results = reply.json.results.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => keys.has(k))));
+  return { ...reply, json: { ...reply.json, results } };
+}
+
 /**
  * @param {Route[]} [routes] - First matching route wins
  */
@@ -142,7 +160,7 @@ export function createFakeFetch(routes = []) {
     else if (typeof route.reply === 'function') reply = await route.reply(req, call);
     else reply = route.reply;
     if (reply?.throws) throw reply.throws;
-    return toResponse(reply);
+    return toResponse(applyIncludeFields(req, reply));
   };
 
   return {

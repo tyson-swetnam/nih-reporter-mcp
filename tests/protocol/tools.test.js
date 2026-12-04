@@ -70,6 +70,26 @@ function inputError(result, pattern) {
   return text;
 }
 
+/** Hard-coded (not imported) so a broken SUMMARY_INCLUDE_FIELDS fails the test. */
+const SUMMARY_FIELDS_LITERAL = [
+  'ApplId',
+  'ProjectNum',
+  'CoreProjectNum',
+  'SubprojectId',
+  'ProjectTitle',
+  'FiscalYear',
+  'AwardAmount',
+  'ActivityCode',
+  'AgencyIcAdmin',
+  'PrincipalInvestigators',
+  'ContactPiName',
+  'Organization',
+  'ProjectStartDate',
+  'ProjectEndDate',
+  'IsActive',
+  'ProjectDetailUrl',
+];
+
 const projectBodies = () => t.fake.byPath(PROJECTS_PATH).map((r) => r.body);
 const publicationBodies = () => t.fake.byPath(PUBLICATIONS_PATH).map((r) => r.body);
 
@@ -97,6 +117,19 @@ const HISTORY_FIELDS = ['ApplId', 'ProjectNum', 'CoreProjectNum', 'SubprojectId'
 // ===========================================================================
 
 describe('search_awards', () => {
+  it('without sort or text search, pages in a stable order (appl_id desc) and summaries are fully populated from include_fields', async () => {
+    await setup([routes.projects(fixtureReply(CORE_FIXTURE))]);
+    const sc = ok(await t.call('search_awards', { criteria: { project_nums: ['R33MH125126'] } }), searchAwardsOutput);
+    expect(projectBodies()[0]).toMatchObject({ sort_field: 'appl_id', sort_order: 'desc', include_fields: SUMMARY_FIELDS_LITERAL });
+    expect(sc.meta).toMatchObject({ sort: 'appl_id desc (default)', sorted_by_relevance: false });
+    // The fake applies include_fields like RePORTER, so a missing field would show up as null here.
+    const r = sc.results[0];
+    const keys = ['appl_id', 'project_num', 'core_project_num', 'title', 'fiscal_year', 'award_amount', 'activity_code', 'agency_ic_admin'];
+    keys.push('contact_pi', 'organization', 'org_state', 'project_start_date', 'project_end_date', 'is_active', 'reporter_url');
+    for (const key of keys) expect(r[key], key).not.toBeNull();
+    expect(r.pi_names.length).toBeGreaterThan(0);
+  });
+
   it('summary mode: translates criteria to the verified RePORTER request and sends include_fields', async () => {
     await setup([routes.projects(fixtureReply(CORE_FIXTURE))]);
     const result = await t.call('search_awards', {
@@ -127,7 +160,7 @@ describe('search_awards', () => {
       award_amount_range: { min_amount: 100_000, max_amount: INT32_MAX },
     };
     expect(projectBodies()).toEqual([
-      { criteria: expectedCriteria, offset: 0, limit: 25, include_fields: [...SUMMARY_INCLUDE_FIELDS] },
+      { criteria: expectedCriteria, offset: 0, limit: 25, include_fields: SUMMARY_FIELDS_LITERAL },
     ]);
     expect(projectBodies()[0]).not.toHaveProperty('sort_field');
     expect(t.requests[0].contentType).toBe('application/json');
@@ -395,7 +428,7 @@ describe('summarize_awards', () => {
         include_fields: SUMMARIZE_FIELDS,
         offset: 0,
         limit: 500,
-        sort_field: 'fiscal_year',
+        sort_field: 'appl_id',
         sort_order: 'desc',
       },
     ]);
@@ -645,25 +678,79 @@ describe('get_project', () => {
     expect(sc).not.toHaveProperty('subprojects');
   });
 
-  // BUG (src/tools/get-project.js:96-98): the history of a subproject is
-  // fetched as the most recent 100 rows of ALL subprojects of the core and
-  // then filtered to one subproject_id, so large centers lose older years.
-  it('subproject fiscal-year history covers every year, not just the newest 100 rows of the whole core', async () => {
-    // A center with 40 subprojects per year, FY2015-2024: subproject "0007"
-    // has 10 fiscal-year records.
+  it('subproject fiscal-year history pages through every subproject row of the core (>500 rows)', async () => {
+    // A center with 60 subprojects per year, FY2015-2024 (600 rows): subproject
+    // "0007" has 10 fiscal-year records spread over two 500-row pages.
     const rows = [];
     for (let fy = 2024; fy >= 2015; fy -= 1) {
-      for (let s = 1; s <= 40; s += 1) rows.push(makeProject({ core: 'U54MD007586', fy, sub: String(s).padStart(4, '0') }));
+      for (let s = 1; s <= 60; s += 1) rows.push(makeProject({ core: 'U54MD007586', fy, sub: String(s).padStart(4, '0') }));
     }
+    rows.sort((a, b) => b.appl_id - a.appl_id);
     const target = rows.find((r) => r.fiscal_year === 2024 && r.subproject_id === '0007');
     await setup([
       routes.projects(reporterPage([target]), (req) => Boolean(req.body.criteria.appl_ids)),
       routes.projects(pagedReply(rows), byNums('U54MD007586')),
     ]);
     const sc = ok(await t.call('get_project', { appl_id: target.appl_id }), getProjectOutput);
-    // Today: 3 years (2024-2022) plus the note "Fiscal-year history truncated
-    // to 100 records." although only 3 rows are shown.
+    const history = projectBodies().filter((b) => b.criteria.sub_project_only);
+    expect(history.map((b) => [b.offset, b.limit, b.sort_field, b.sort_order])).toEqual([
+      [0, 500, 'appl_id', 'desc'],
+      [500, 500, 'appl_id', 'desc'],
+    ]);
+    expect(history[0].criteria).toEqual({ project_nums: ['U54MD007586'], sub_project_only: true });
+    expect(history[0].include_fields).toEqual(HISTORY_FIELDS);
     expect(sc.fiscal_year_history.map((h) => h.fiscal_year)).toEqual([2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015]);
+    expect((sc.notes ?? []).join(' ')).not.toMatch(/Subproject history covers/);
+  });
+
+  it('notes when a subproject history scan stops before covering every row', async () => {
+    const target = makeProject({ core: 'U54MD007586', fy: 2024, sub: '0007' });
+    // The API claims 9,000 subproject rows; the scan stops at 5,000.
+    const rows = Array.from({ length: 5000 }, (_, i) => makeProject({ core: 'U54MD007586', fy: 2024 - (i % 20), sub: String(i % 250).padStart(4, '0') }));
+    await setup([
+      routes.projects(reporterPage([target]), (req) => Boolean(req.body.criteria.appl_ids)),
+      routes.projects(pagedReply(rows, { total: 9000 }), byNums('U54MD007586')),
+    ]);
+    const sc = ok(await t.call('get_project', { appl_id: target.appl_id }), getProjectOutput);
+    expect(projectBodies().filter((b) => b.criteria.sub_project_only)).toHaveLength(10);
+    expect(sc.notes.join(' ')).toMatch(/Subproject history covers the 5000 most recent of 9000 subproject records of U54MD007586/);
+  });
+
+  it('a parent award with more than 500 history records notes the truncation', async () => {
+    const primary = makeProject({ core: 'P30CA016086', fy: 2024 });
+    const rows = Array.from({ length: 500 }, (_, i) => makeProject({ core: 'P30CA016086', fy: 2024 - Math.floor(i / 12) }));
+    await setup([
+      routes.projects(reporterPage([primary]), byNums('5P30CA016086-50')),
+      routes.projects(reporterPage(rows, { total: 620, limit: 500 }), byNums('P30CA016086')),
+    ]);
+    const sc = ok(await t.call('get_project', { project_number: '5P30CA016086-50' }), getProjectOutput);
+    expect(sc.notes.join(' ')).toMatch(/Fiscal-year history truncated to the 500 most recent records/);
+  });
+
+  it('by core number with more records than the first page: fetches the full history and reports the true match count', async () => {
+    // 168 non-subproject rows (4 per year, FY1985-2026); the primary page holds only 100.
+    const rows = [];
+    for (let fy = 2026; fy >= 1985; fy -= 1) for (let k = 0; k < 4; k += 1) rows.push(makeProject({ core: 'P30CA016086', fy }));
+    await setup([routes.projects(pagedReply(rows), byNums('P30CA016086'))]);
+    const sc = ok(await t.call('get_project', { project_number: 'P30CA016086' }), getProjectOutput);
+    const bodies = projectBodies();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({ criteria: { project_nums: ['P30CA016086'], exclude_subprojects: true }, include_fields: HISTORY_FIELDS, limit: 500 });
+    expect(sc.fiscal_year_history).toHaveLength(168);
+    expect(sc.fiscal_year_history.at(-1).fiscal_year).toBe(1985);
+    expect(sc.notes.join(' ')).toMatch(/matched 168 fiscal-year records/);
+  });
+
+  it('include_publications surfaces a PubMed outage as publications.note and still returns the links', async () => {
+    await setup([
+      routes.projects(reporterPage([makeProject({ core: 'R01GM123456', fy: 2019, appl_id: 9988475 })])),
+      routes.publications(fixtureReply('publications-R01GM123456')),
+      routes.esummary(errorReply(500, { error: 'backend down' })),
+    ]);
+    const sc = ok(await t.call('get_project', { project_number: 'R01GM123456', include_publications: true, publication_limit: 5 }), getProjectOutput);
+    expect(sc.publications.note).toMatch(/PubMed metadata unavailable/);
+    expect(sc.publications.items).toHaveLength(5);
+    expect(sc.publications.items[0]).toMatchObject({ pmid: 22642909 });
   });
 
   it('include_subprojects lists the same-FY subprojects of a parent award (amounts sum to the parent)', async () => {
@@ -699,7 +786,11 @@ describe('get_project', () => {
       routes.esummary(fixtureReply('esummary')),
     ]);
     const sc = ok(await t.call('get_project', { project_number: 'R01GM123456', include_publications: true, publication_limit: 5 }), getProjectOutput);
-    expect(publicationBodies()).toEqual([{ criteria: { core_project_nums: ['R01GM123456'] }, offset: 0, limit: 5, sort_field: 'pmid', sort_order: 'desc' }]);
+    expect(publicationBodies()).toEqual([
+      { criteria: { core_project_nums: ['R01GM123456'] }, offset: 0, limit: 5, sort_field: 'pmid', sort_order: 'desc' },
+      // The page is full and more rows follow: the last PMID's remaining link rows are fetched.
+      { criteria: { core_project_nums: ['R01GM123456'], pmids: [31527666] }, offset: 0, limit: 500, sort_field: 'pmid', sort_order: 'desc' },
+    ]);
     const pubmed = t.fake.byPath(ESUMMARY_PATH);
     expect(pubmed).toHaveLength(1);
     expect(pubmed[0].contentType).toBe('application/x-www-form-urlencoded');
@@ -746,6 +837,29 @@ describe('get_project', () => {
 // ===========================================================================
 
 describe('search_pis', () => {
+  it('rejects names with no usable part before any request', async () => {
+    await setup([routes.projects(fixtureReply(CORE_FIXTURE))]);
+    for (const pi_name of [',', ' , ', ',,', '.']) {
+      inputError(await t.call('search_pis', { pi_name }));
+    }
+    expect(t.requests).toHaveLength(0);
+  });
+
+  it('"Last, First" keeps only PIs matching both parts (co-PIs with only one part matching are dropped)', async () => {
+    const jane = makePI({ profile_id: 11, first: 'Jane', last: 'Smith', contact: true });
+    const smithers = makePI({ profile_id: 12, first: 'John', last: 'Smithers' });
+    const doe = makePI({ profile_id: 13, first: 'Jane', last: 'Doe' });
+    const jones = makePI({ profile_id: 99, first: 'Bob', last: 'Jones' });
+    const records = [
+      makeProject({ core: 'R01GM000001', fy: 2024, amount: 100, pis: [jane, smithers] }),
+      makeProject({ core: 'R01GM000002', fy: 2024, amount: 200, pis: [jane, doe, jones] }),
+    ];
+    await setup([routes.projects(pagedReply(records))]);
+    const sc = ok(await t.call('search_pis', { pi_name: 'Smith, Jane' }), searchPIsOutput);
+    expect(projectBodies()[0].criteria).toEqual({ pi_names: [{ last_name: 'Smith', first_name: 'Jane' }] });
+    expect(sc.investigators.map((i) => i.profile_id)).toEqual([11]);
+  });
+
   it('builds name/state/year criteria, groups by profile and sums the award amounts', async () => {
     await setup([routes.projects(fixtureReply(CORE_FIXTURE))]);
     const sc = ok(
@@ -758,7 +872,7 @@ describe('search_pis', () => {
         include_fields: [...SUMMARY_INCLUDE_FIELDS],
         offset: 0,
         limit: 500,
-        sort_field: 'fiscal_year',
+        sort_field: 'appl_id',
         sort_order: 'desc',
       },
     ]);
@@ -1064,13 +1178,16 @@ describe('get_publications', () => {
     expect(sc.meta.enriched).toBe(false);
   });
 
-  // BUG (src/tools/get-publications.js:11-17): the custom "PMIDs are numeric"
-  // message is swallowed by the zod union; clients only see
-  // "Invalid input at criteria.pmids[0]".
-  it('a non-numeric PMID error message says what is wrong', async () => {
+  it.each([['PMC123'], ['10.1093/x'], [-5], [1.5]])('a bad PMID (%j) gets the specific error message', async (pmid) => {
     await setup([routes.publications(reporterPage([]))]);
-    inputError(await t.call('get_publications', { criteria: { pmids: ['PMC123'] } }), /PMIDs are numeric|numeric|integer|number/i);
+    inputError(await t.call('get_publications', { criteria: { pmids: [pmid] } }), /PMIDs must be positive integers \(e\.g\. 32995509\), not PMCIDs or DOIs/);
     expect(t.requests).toHaveLength(0);
+  });
+
+  it('full project numbers given as core_project_nums are converted to the core', async () => {
+    await setup([routes.publications(reporterPage([]))]);
+    ok(await t.call('get_publications', { criteria: { core_project_nums: ['5r01gm123456-06', 'R01GM1234*'] }, enrich: false }), getPublicationsOutput);
+    expect(publicationBodies()[0].criteria.core_project_nums).toEqual(['R01GM123456', 'R01GM1234*']);
   });
 
   it('an unrecognizable project number -> INVALID_PARAMS before any request', async () => {

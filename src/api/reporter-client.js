@@ -32,7 +32,7 @@ export class ReporterClient {
    * @param {ResponseCache} [options.cache]
    * @param {typeof fetch} [options.fetch]
    * @param {(ms:number)=>Promise<void>} [options.sleep]
-   * @param {{acquire: () => Promise<void>}} [options.rateLimiter]
+   * @param {{acquire: (signal?: AbortSignal) => Promise<void>}} [options.rateLimiter]
    */
   constructor({
     baseURL = 'https://api.reporter.nih.gov',

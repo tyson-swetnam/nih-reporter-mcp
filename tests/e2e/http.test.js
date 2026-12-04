@@ -1,5 +1,5 @@
 /**
- * End-to-end: the real server process in stateless Streamable HTTP mode,
+ * End-to-end: the real server process in Streamable HTTP mode (stateful sessions),
  * pointed at a local fake RePORTER API. No real network is used.
  */
 import { spawn } from 'node:child_process';
@@ -57,7 +57,7 @@ afterAll(async () => {
   tmp?.cleanup();
 });
 
-describe('Streamable HTTP transport (stateless)', () => {
+describe('Streamable HTTP transport', () => {
   it('GET /healthz reports status, name and version', async () => {
     const res = await fetch(`${base}/healthz`);
     expect(res.status).toBe(200);
@@ -95,7 +95,7 @@ describe('Streamable HTTP transport (stateless)', () => {
     }
   });
 
-  it('stays usable for independent clients (no session state)', async () => {
+  it('keeps independent clients in separate sessions', async () => {
     const a = await connectClient();
     const b = await connectClient();
     try {
@@ -108,12 +108,58 @@ describe('Streamable HTTP transport (stateless)', () => {
     }
   });
 
-  it.each(['GET', 'DELETE'])('%s /mcp -> 405 JSON-RPC error', async (method) => {
+  it.each(['GET', 'DELETE'])('%s /mcp without a session -> 400 JSON-RPC error', async (method) => {
     const res = await fetch(`${base}/mcp`, { method, headers: { accept: 'application/json, text/event-stream' } });
-    expect(res.status).toBe(405);
-    const body = await res.json();
-    expect(body).toMatchObject({ jsonrpc: '2.0', error: { code: -32000 }, id: null });
-    expect(body.error.message).toMatch(/Method not allowed/);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32000, message: expect.stringMatching(/Mcp-Session-Id/) }, id: null });
+  });
+
+  const post = (body, headers = {}) =>
+    fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+      body,
+    });
+
+  it('rejects a non-initialize POST without a session (400) and an unknown session (404)', async () => {
+    const ping = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    expect((await post(ping)).status).toBe(400);
+    const res = await post(ping, { 'mcp-session-id': 'no-such-session' });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: { code: -32001 } });
+  });
+
+  it('answers malformed and oversized JSON with JSON-RPC errors, not an HTML page', async () => {
+    const bad = await post('{bad');
+    expect(bad.status).toBe(400);
+    expect(bad.headers.get('content-type')).toMatch(/application\/json/);
+    const body = await bad.text();
+    expect(JSON.parse(body)).toMatchObject({ jsonrpc: '2.0', error: { code: -32700 }, id: null });
+    expect(body).not.toMatch(/node_modules|at /);
+
+    const big = await post(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(200_000) } }));
+    expect(big.status).toBe(413);
+    expect(await big.json()).toMatchObject({ error: { code: -32600 } });
+  });
+
+  it('rejects a foreign Origin (403) and accepts a localhost Origin', async () => {
+    const init = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'origin-test', version: '0' } },
+    });
+    const evil = await post(init, { origin: 'https://evil.example.com' });
+    expect(evil.status).toBe(403);
+    expect(await evil.json()).toMatchObject({ error: { message: expect.stringMatching(/origin/i) } });
+    const local = await post(init, { origin: base });
+    expect(local.status).toBe(200);
+    const sessionId = local.headers.get('mcp-session-id');
+    expect(sessionId).toBeTruthy();
+    await local.text();
+    const del = await fetch(`${base}/mcp`, { method: 'DELETE', headers: { 'mcp-session-id': sessionId } });
+    expect(del.status).toBe(200);
+    expect((await post(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }), { 'mcp-session-id': sessionId })).status).toBe(404);
   });
 
   it('rejects a foreign Host header (DNS rebinding protection)', async () => {

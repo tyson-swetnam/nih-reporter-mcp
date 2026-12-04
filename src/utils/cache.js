@@ -9,14 +9,23 @@ export class ResponseCache {
    * @param {boolean} [options.enabled=true]
    * @param {number} [options.ttlMs=3600000]
    * @param {number} [options.maxEntries=500]
+   * @param {number} [options.maxBytes] - Approximate memory cap (JSON size of stored values)
    */
-  constructor({ enabled = true, ttlMs = 3_600_000, maxEntries = 500 } = {}) {
+  constructor({ enabled = true, ttlMs = 3_600_000, maxEntries = 500, maxBytes } = {}) {
     // lru-cache requires integer options; environment values may not be.
     ttlMs = Math.round(Number(ttlMs));
     maxEntries = Math.floor(Number(maxEntries));
+    const bytes = Math.floor(Number(maxBytes));
     this.enabled = Boolean(enabled) && ttlMs > 0 && maxEntries > 0;
     this.stats = { hits: 0, misses: 0, sets: 0 };
-    this.lru = this.enabled ? new LRUCache({ max: maxEntries, ttl: ttlMs }) : null;
+    this.inflight = new Map();
+    this.lru = this.enabled
+      ? new LRUCache({
+          max: maxEntries,
+          ttl: ttlMs,
+          ...(bytes > 0 ? { maxSize: bytes, sizeCalculation: (value) => Math.max(1, JSON.stringify(value)?.length ?? 1) } : {}),
+        })
+      : null;
   }
 
   /**
@@ -45,18 +54,33 @@ export class ResponseCache {
   }
 
   /**
-   * Return a cached value or compute, cache and return it.
+   * Return a cached value or compute, cache and return it. Concurrent callers
+   * for the same key share one in-flight computation (single-flight), so
+   * identical simultaneous requests cost one upstream call. Failures are
+   * never cached.
    * @template T
    * @param {string} key
    * @param {() => Promise<T>} compute
    * @returns {Promise<T>}
    */
   async wrap(key, compute) {
+    if (!this.enabled) return compute();
     const cached = this.get(key);
     if (cached !== undefined) return cached;
-    const value = await compute();
-    this.set(key, value);
-    return value;
+    let pending = this.inflight.get(key);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const value = await compute();
+          this.set(key, value);
+          return value;
+        } finally {
+          this.inflight.delete(key);
+        }
+      })();
+      this.inflight.set(key, pending);
+    }
+    return structuredClone(await pending);
   }
 
   clear() {

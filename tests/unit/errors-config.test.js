@@ -114,8 +114,8 @@ describe('loadConfig defaults', () => {
   });
 
   it('defaults the cache and HTTP transport', () => {
-    expect(config.cache).toEqual({ enabled: true, ttlMs: 3_600_000, maxEntries: 500 });
-    expect(config.http).toEqual({ port: 3000, host: '127.0.0.1' });
+    expect(config.cache).toEqual({ enabled: true, ttlMs: 3_600_000, maxEntries: 500, maxBytes: 50_000_000, pmidMaxEntries: 10_000 });
+    expect(config.http).toEqual({ port: 3000, host: '127.0.0.1', allowedOrigins: [], allowedHosts: [], sessionTtlMs: 1_800_000, maxSessions: 100 });
   });
 
   it('loadConfig() with no argument reads process.env', () => {
@@ -192,5 +192,13 @@ describe('loadConfig environment overrides', () => {
 
   it('overrides the HTTP host', () => {
     expect(loadConfig({ MCP_HTTP_HOST: '0.0.0.0' }).http.host).toBe('0.0.0.0');
+  });
+});
+
+describe('loadConfig HTTP lists', () => {
+  it('parses comma-separated origin and host allow-lists', () => {
+    const c = loadConfig({ MCP_HTTP_ALLOWED_ORIGINS: 'https://a.example, ,https://b.example', MCP_HTTP_ALLOWED_HOSTS: 'myhost.local' });
+    expect(c.http.allowedOrigins).toEqual(['https://a.example', 'https://b.example']);
+    expect(c.http.allowedHosts).toEqual(['myhost.local']);
   });
 });
