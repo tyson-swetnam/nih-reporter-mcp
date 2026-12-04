@@ -10,14 +10,14 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
 
 - **Node.js 20.12 or newer is required** (1.x needed 18). The server uses `process.loadEnvFile` and the global `fetch`.
 - **Tool input shapes changed.** Every input object is strict, so unknown keys, empty arrays and empty criteria are now rejected instead of ignored. See the [migration table](#migrating-from-1x).
-- **Tool output shapes changed.** Each tool returns `structuredContent` that matches a declared `outputSchema`: `meta` (paging or coverage), `request` (the criteria actually sent to RePORTER), and the results. Project records are normalized to stable snake_case fields with `null` for missing values.
+- **Tool output shapes changed.** Each tool returns `structuredContent` that matches a declared `outputSchema`. All tools except `get_project` return `meta` (paging or coverage), `request` (the criteria actually sent to RePORTER) and the results; `get_project` returns `project`, `fiscal_year_history`, `notes` and optional `subprojects` / `publications`. Project records are normalized to stable snake_case fields with `null` for missing values.
 - **Tool errors** are returned as results with `isError: true`.
-  - Errors raised while a tool runs return a body of `{ "error": { "code", "message", "retryable", "details" } }`.
-  - Schema validation failures return the SDK's plain-text `Input validation error: …` message. `PAGINATION_LIMIT` was folded into `INVALID_PARAMS`, and `UNKNOWN_ERROR` was renamed `INTERNAL_ERROR`.
+  - Errors raised while a tool runs return a body of `{ "error": { "code", "message", "status"?, "retryable", "details"? } }` (`INTERNAL_ERROR` has only `code` and `message`).
+  - Schema validation failures return the SDK's plain-text `MCP error -32602: Input validation error: …` message. `PAGINATION_LIMIT` was folded into `INVALID_PARAMS`, and `UNKNOWN_ERROR` was renamed `INTERNAL_ERROR`.
 - **Configuration:**
   - `MCP_SERVER_NAME` and `MCP_SERVER_VERSION` were removed.
   - Default changes: `NIH_API_TIMEOUT` 30000 → 60000; `RATE_LIMIT_BURST_CAPACITY` 5 → 1, so NIH's 1 req/s limit is never exceeded; `CACHE_MAX_SIZE` 1000 → 500.
-  - `.env` is now loaded from the working directory, or from the file named by `DOTENV_PATH`.
+  - `.env` is now loaded with Node's `process.loadEnvFile` instead of `dotenv`: from the working directory, or from the file named by `DOTENV_PATH` (dotenv's `DOTENV_CONFIG_PATH` is no longer read).
 - **Dependencies:** `axios`, `dotenv` and `jest` were removed; `zod` 4 was added. `dotenv` 17+ writes to stdout, which corrupts the stdio transport.
 - **HTTP 500 responses from RePORTER are no longer retried.** RePORTER uses them for deterministic request errors.
 
@@ -53,7 +53,7 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
   - `pagination`, `sort_order`, `enrich` (PubMed metadata, on by default) and `include_citation_metrics` (NIH iCite)
 - **`search_pis` additions:** `pi_profile_id`, `org_states` and `max_records`. Investigators are grouped by NIH profile ID, and subproject amounts are not double-counted.
 - **New configuration:** `NIH_API_MAX_RETRIES`, `NCBI_ENRICHMENT_ENABLED`, `NCBI_EUTILS_BASE_URL`, `NCBI_API_KEY`, `NCBI_EMAIL` (sent only if set) and `NCBI_TIMEOUT`.
-- **Test suite:** Vitest, with unit, protocol, e2e and opt-in live tests (`npm run test:live`). Fixtures were captured from the live API.
+- **Test suite:** Vitest, with unit, protocol, e2e and opt-in live tests (`npm run test:live`). Fixtures were captured from the live API. The dev tooling (Vitest 5, ESLint 10) needs Node 22.13+ or 24+, even though the server itself runs on 20.12+.
 
 ### Fixed
 
@@ -80,7 +80,7 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
 
 - `get_project` options `include_patents` and `include_clinical_studies`. The RePORTER API provides neither.
 - `include_fields` and `exclude_fields` in `search_awards` criteria (use `detail`).
-- The `phrtext` and `all` values of the 1.x `advanced_text_search.search_field`. Text search now covers project titles, abstracts and terms; public health relevance text can no longer be searched.
+- The `phrtext` and `all` values of the 1.x `advanced_text_search.search_field`. RePORTER rejects `phrtext` with HTTP 400, so public health relevance text was never searchable; `all` is now what you get by omitting `text_search.fields`.
 
 ### Migrating from 1.x
 
@@ -96,7 +96,7 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
 | `search_awards` | `criteria.po_names` (objects only) | `criteria.po_names` | Also accepts plain strings |
 | `search_awards` | `criteria.funding_mechanism` (`"R"`, `"P"`, ...) | `criteria.funding_mechanism` | Must be a valid code: `RP`, `SB`, `RC`, `OR`, `TR`, `TI`, `CO`, `NSRDC`, `SRDC`, `IAA`, `IM`, `Other` |
 | `search_awards` | `criteria.include_active_projects` | unchanged name | Combined with `fiscal_years`, this *adds* active projects from other years |
-| `get_project` | `project_number` (required) | `project_number` or `appl_id` | Give exactly one. Core numbers are full core numbers such as `"R01GM123456"`, not `"GM123456"`. |
+| `get_project` | `project_number` (required) | `project_number` or `appl_id` | Give exactly one. Use a full core number such as `"R01GM123456"`: a bare serial like `"GM123456"` is a substring match that can also hit other activity codes sharing that serial. |
 | `get_project` | `include_patents`, `include_clinical_studies` | removed | Not available from the RePORTER API |
 | `get_project` | none | `include_subprojects`, `publication_limit` | New |
 | `get_publications` | `criteria.text_search`, `criteria.pub_years` | removed | RePORTER never supported them; they returned all 8.4M link rows. Find projects with `search_awards` first. |

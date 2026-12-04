@@ -8,7 +8,7 @@ Be respectful, constructive and patient. Assume good intent, welcome newcomers, 
 
 ## Getting started
 
-**Prerequisites:** Node.js **20.12 or newer** (see `.nvmrc`), npm and Git. Some familiarity with the [Model Context Protocol](https://modelcontextprotocol.io) helps but isn't required.
+**Prerequisites:** Node.js **22.13 or newer** (or 24+; `.nvmrc` pins 22), npm and Git. The server itself runs on Node 20.12+, but the dev tooling doesn't: Vitest 5 requires `^22.12 || ^24 || >=26` and ESLint 10 requires `^20.19 || ^22.13 || >=24`. Some familiarity with the [Model Context Protocol](https://modelcontextprotocol.io) helps but isn't required.
 
 ```bash
 # Fork on GitHub, then:
@@ -40,7 +40,7 @@ src/
 tests/
 ├── unit/           # pure functions and modules, mocked fetch
 ├── protocol/       # full MCP client ↔ server over an in-memory transport
-├── e2e/            # end-to-end flows (mocked network)
+├── e2e/            # the real server process over stdio and --http, against a local fake RePORTER server
 ├── live/           # real API calls, only run with NIH_LIVE=1
 └── fixtures/       # responses captured from the live APIs
 docs/               # API_NOTES.md, TOOLS.md, research/, archive/v1/

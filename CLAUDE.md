@@ -94,7 +94,7 @@ EOF
 ## Development Commands
 
 ```bash
-npm install                 # Node >= 20.12 (see .nvmrc)
+npm install                 # runtime: Node >= 20.12; dev tooling (Vitest 5, ESLint 10): Node >= 22.13 (.nvmrc pins 22)
 cp .env.example .env        # optional; every setting has a default
 
 npm start                   # stdio transport (what MCP clients launch)
@@ -140,7 +140,7 @@ src/prompts.js    investigator_portfolio, institution_funding_overview, research
 3. `ReporterClient.searchProjects` / `searchPublications` checks the result window, then `cache.wrap()`, then `HttpClient.request()`, which runs the rate limiter, timeout and retries.
 4. `transformers.js` turns raw records into summaries or details.
 5. `toolResult(structured)` returns `structuredContent` plus a JSON text block. The SDK validates it against `outputSchema`.
-6. Any error thrown inside a handler becomes `toolErrorResult(error)`, which returns `isError: true` with `{error: {code, message, retryable, status?, details?}}`. Arguments that fail schema validation never reach the handler. For those, the SDK itself returns `isError: true` with plain text (`Input validation error: ...`).
+6. Any error thrown inside a handler becomes `toolErrorResult(error)`, which returns `isError: true` with `{error: {code, message, retryable, status?, details?}}` (only `{code, message}` for `INTERNAL_ERROR`). Arguments that fail schema validation never reach the handler. For those, the SDK itself returns `isError: true` with plain text (`MCP error -32602: Input validation error: ...`).
 
 **RePORTER endpoints:** there are only two, `POST /v2/projects/search` and `POST /v2/publications/search`. There is no GET-by-ID and no organizations endpoint. `get_project` is a search on `project_nums` or `appl_ids`.
 
@@ -152,7 +152,7 @@ src/prompts.js    investigator_portfolio, institution_funding_overview, research
   - iCite: 2 req/s.
 - In HTTP mode, every request builds a new `McpServer` but reuses the same clients, so the limits hold for the whole process.
 
-**Retries:** 429, 502, 503, 504, timeouts and network errors are retried with exponential back-off from 1 s, up to `NIH_API_MAX_RETRIES` times; `Retry-After` is honored up to 30 s. HTTP 500 is **not** retried, because RePORTER returns 500 for deterministic request errors such as a bad sort field. Caller cancellation (`extra.signal`) is propagated to `fetch`.
+**Retries:** 429, 502, 503, 504, timeouts and network errors are retried with exponential back-off from 1 s: RePORTER up to `NIH_API_MAX_RETRIES` times (default 3), PubMed and iCite a fixed 2 times. `Retry-After` is honored up to 30 s. HTTP 500 is **not** retried, because RePORTER returns 500 for deterministic request errors such as a bad sort field. Caller cancellation (`extra.signal`) is propagated to `fetch`.
 
 **Error codes** (`src/utils/errors.js`): `INVALID_PARAMS`, `API_ERROR`, `RATE_LIMIT`, `TIMEOUT`, `NOT_FOUND`, `NETWORK_ERROR`, plus `INTERNAL_ERROR` for non-`NIHReporterError` exceptions.
 
@@ -261,4 +261,4 @@ Raw RePORTER project fields are snake_case. The ones the server uses most:
 | `abstract_text`, `phr_text`, `project_title` | Free text. `terms` is `<a><b>`-delimited, and `pref_terms` and `spending_categories_desc` are `;`-delimited. |
 | `full_study_section`, `cong_dist`, `opportunity_number`, `covid_response`, `is_active`, `project_detail_url` | |
 
-`transformers.js` maps these fields to the compact output shape. In that shape, `title`, `contact_pi`, `organization`, `agency_ic_admin` (abbreviation) and `reporter_url` are flattened, and missing values become `null`. Publication link rows are `{coreproject, pmid, applid}`. PubMed fields come from ESummary (`normalizeSummary`), and iCite fields are `citation_count`, `relative_citation_ratio` and `nih_percentile`.
+`transformers.js` maps these fields to the compact output shape. In that shape, `title`, `contact_pi`, `organization`, `agency_ic_admin` (abbreviation) and `reporter_url` are flattened, and missing values become `null`. Publication link rows are `{coreproject, pmid, applid}`. PubMed fields come from ESummary (`normalizeSummary`), and iCite fields are `citation_count`, `relative_citation_ratio`, `nih_percentile`, `expected_citations_per_year`, `is_research_article` and `is_clinical`.

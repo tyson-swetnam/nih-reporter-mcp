@@ -61,7 +61,7 @@ To run a local clone instead:
 }
 ```
 
-On Windows, use `"command": "npx.cmd"`. Put settings in the `env` block. Claude Desktop does not start the server in the repo directory, so a relative `.env` file there will not be found unless you set an absolute `DOTENV_PATH`.
+On Windows, launch npx through `cmd`: `"command": "cmd", "args": ["/c", "npx", "-y", "github:tyson-swetnam/nih-reporter-mcp"]` (see [docs/MCP_CLIENT_CONFIG.md](docs/MCP_CLIENT_CONFIG.md#windows)). Put settings in the `env` block. Claude Desktop does not start the server in the repo directory, so a relative `.env` file there will not be found unless you set an absolute `DOTENV_PATH`.
 
 ### Claude Code
 
@@ -103,12 +103,12 @@ claude mcp add --transport http nih-reporter http://127.0.0.1:3000/mcp
 
 All tools are read-only (`readOnlyHint`, `idempotentHint`, `openWorldHint`). Each returns `structuredContent` that matches its `outputSchema`, plus the same JSON as a text block. Every error comes back as a tool result with `isError: true`, so the model can correct its request.
 
-- **Arguments that fail schema validation** are rejected by the SDK before any API call, with a plain-text message (`Input validation error: Invalid arguments for tool …`). This covers unknown keys, empty arrays, empty criteria and bad formats.
-- **Errors raised while a tool runs** return JSON: `{ "error": { "code", "message", "retryable", ... } }`. The codes are `INVALID_PARAMS`, `NOT_FOUND`, `API_ERROR`, `RATE_LIMIT`, `TIMEOUT`, `NETWORK_ERROR` and `INTERNAL_ERROR`.
+- **Arguments that fail schema validation** are rejected by the SDK before any API call, with a plain-text message (`MCP error -32602: Input validation error: Invalid arguments for tool …`). This covers unknown keys, empty arrays, empty criteria and bad formats.
+- **Errors raised while a tool runs** return JSON: `{ "error": { "code", "message", "retryable", ... } }` (`INTERNAL_ERROR` carries only `code` and `message`). The codes are `INVALID_PARAMS`, `NOT_FOUND`, `API_ERROR`, `RATE_LIMIT`, `TIMEOUT`, `NETWORK_ERROR` and `INTERNAL_ERROR`.
 
 | Tool | Purpose |
 |---|---|
-| `search_awards` | Search projects with 34 filters, sorting and pagination. Returns compact summaries or full detail. |
+| `search_awards` | Search projects with 34 criteria keys, sorting and pagination. Returns compact summaries or full detail. |
 | `summarize_awards` | Funding totals, mean/median and top-N breakdowns (by fiscal year, institute, organization, state, activity code, ...) for the same filters. |
 | `get_project` | Full detail for one project number or appl_id, its fiscal-year funding history, and optionally its subprojects and publications. |
 | `search_pis` | Find investigators by name or profile ID and summarize each one's portfolio, grouped by NIH profile ID. |
@@ -339,10 +339,12 @@ The RePORTER API often fails *silently*: a bad filter is dropped and the whole d
 - **Result windows:** requests past 15,000 projects or 10,000 publication rows are rejected up front with advice to narrow the search.
 - **Retries:** transient errors are retried, but HTTP 500 is not, because RePORTER uses it for deterministic request errors. HTML-escaped error messages are decoded.
 - **Publications:** only `core_project_nums` and `pmids` are sent. Full project numbers and appl_ids are converted to core numbers first, rows are sorted by PMID for stable paging and merged per PMID, then enriched from PubMed and iCite. iCite results are filtered to the PMIDs that were requested.
-- **Funding totals:** subprojects are excluded from `summarize_awards` and not double-counted in `search_pis`, because their amounts are already part of the parent award.
+- **Funding totals:** subprojects are excluded from `summarize_awards` by default and not double-counted in `search_pis`, because their amounts are already part of the parent award.
 - **RePORTER links:** `reporter_search_url` is built from `search_id`, because the API's own URL is malformed.
 
 ## Development and testing
+
+Running the server needs Node 20.12+, but the dev tooling needs **Node 22.13+ or 24+**: Vitest 5 declares `^22.12 || ^24 || >=26` and ESLint 10 `^20.19 || ^22.13 || >=24`. `.nvmrc` pins 22.
 
 ```bash
 npm install
@@ -383,7 +385,7 @@ nih-reporter-mcp/
 │   ├── tools/                # One file per tool: search-awards, summarize-awards,
 │   │                         # get-project, search-pis, get-publications
 │   └── utils/                # cache.js (LRU+TTL), rate-limiter.js (token bucket), errors.js
-├── tests/                    # unit/, protocol/, live/ (NIH_LIVE=1), fixtures/; vitest also runs tests/e2e/
+├── tests/                    # unit/, protocol/, e2e/, live/ (NIH_LIVE=1 only), fixtures/
 ├── docs/
 │   ├── API_NOTES.md          # RePORTER / PubMed / iCite behavior notes and how the server handles it
 │   ├── TOOLS.md              # Full tool, resource and prompt reference
