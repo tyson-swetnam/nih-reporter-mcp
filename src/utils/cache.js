@@ -58,29 +58,49 @@ export class ResponseCache {
    * for the same key share one in-flight computation (single-flight), so
    * identical simultaneous requests cost one upstream call. Failures are
    * never cached.
+   *
+   * Cancellation is per caller: each caller waits under its own `signal`
+   * (aborting it rejects only that caller, with `cancelledError()`), and if
+   * the shared computation failed only because the caller that started it
+   * cancelled, a caller that is still live re-runs `compute` itself.
+   * `compute` must therefore use the signal of the caller that passed it.
    * @template T
    * @param {string} key
    * @param {() => Promise<T>} compute
+   * @param {object} [options]
+   * @param {AbortSignal} [options.signal]
+   * @param {() => Error} [options.cancelledError]
    * @returns {Promise<T>}
    */
-  async wrap(key, compute) {
+  async wrap(key, compute, { signal, cancelledError = () => signal.reason } = {}) {
     if (!this.enabled) return compute();
-    const cached = this.get(key);
-    if (cached !== undefined) return cached;
-    let pending = this.inflight.get(key);
-    if (!pending) {
-      pending = (async () => {
-        try {
-          const value = await compute();
-          this.set(key, value);
-          return value;
-        } finally {
-          this.inflight.delete(key);
-        }
-      })();
-      this.inflight.set(key, pending);
+    for (;;) {
+      if (signal?.aborted) throw cancelledError();
+      const cached = this.get(key);
+      if (cached !== undefined) return cached;
+      let entry = this.inflight.get(key);
+      if (!entry) {
+        entry = { signal, promise: null };
+        entry.promise = (async () => {
+          try {
+            const value = await compute();
+            this.set(key, value);
+            return value;
+          } finally {
+            if (this.inflight.get(key) === entry) this.inflight.delete(key);
+          }
+        })();
+        this.inflight.set(key, entry);
+      }
+      try {
+        return structuredClone(await waitUnlessAborted(entry.promise, signal));
+      } catch (error) {
+        if (signal?.aborted) throw cancelledError();
+        // The owner cancelled; this caller did not: retry with our own compute.
+        if (entry.signal?.aborted && entry.signal !== signal) continue;
+        throw error;
+      }
     }
-    return structuredClone(await pending);
   }
 
   clear() {
@@ -108,4 +128,23 @@ export function stableStringify(value) {
     .filter((k) => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
     .sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+}
+
+/** Await `promise`, but reject as soon as `signal` aborts. */
+function waitUnlessAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }

@@ -111,7 +111,7 @@ export function createGetProjectTool({ reporter, pubmed, icite }) {
             const total = scan.total;
             if (historyRecords.length < total) {
               notes.push(
-                `Subproject history covers the ${historyRecords.length} most recent of ${total} subproject records of ${core}; older fiscal years may be missing.`,
+                `Subproject history covers the ${historyRecords.length} newest (by application ID) of ${total} subproject records of ${core}; older fiscal years may be missing.`,
               );
             }
           } else {

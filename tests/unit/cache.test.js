@@ -267,3 +267,60 @@ describe('ResponseCache maxBytes', () => {
     expect(cache.get('c')).toBe('z'.repeat(100));
   });
 });
+
+describe('ResponseCache single-flight with per-caller cancellation', () => {
+  /** A compute that settles only when told to, or rejects when its own signal aborts. */
+  function controllable(signal) {
+    let resolve;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      signal?.addEventListener('abort', () => rej(new Error('compute aborted')), { once: true });
+    });
+    return { promise, resolve };
+  }
+
+  it('the owner cancelling does not fail a live joiner: the joiner re-runs with its own compute', async () => {
+    const cache = new ResponseCache();
+    const a = new AbortController();
+    const b = new AbortController();
+    const computeA = controllable(a.signal);
+    const computeB = controllable(b.signal);
+    const cancelled = () => new Error('cancelled');
+    const pa = cache.wrap('k', () => computeA.promise, { signal: a.signal, cancelledError: cancelled });
+    const fb = vi.fn(() => computeB.promise);
+    const pb = cache.wrap('k', fb, { signal: b.signal, cancelledError: cancelled });
+    expect(fb).not.toHaveBeenCalled(); // joined A's computation
+    a.abort();
+    await expect(pa).rejects.toThrow('cancelled');
+    await vi.waitFor(() => expect(fb).toHaveBeenCalledTimes(1));
+    computeB.resolve({ ok: true });
+    await expect(pb).resolves.toEqual({ ok: true });
+    expect(cache.get('k')).toEqual({ ok: true });
+  });
+
+  it('a joiner can cancel while waiting on someone else’s computation; the owner is unaffected', async () => {
+    const cache = new ResponseCache();
+    const a = new AbortController();
+    const b = new AbortController();
+    const computeA = controllable(a.signal);
+    const pa = cache.wrap('k', () => computeA.promise, { signal: a.signal });
+    const pb = cache.wrap('k', async () => 'unused', { signal: b.signal, cancelledError: () => new Error('b cancelled') });
+    b.abort();
+    await expect(pb).rejects.toThrow('b cancelled');
+    computeA.resolve('value');
+    await expect(pa).resolves.toBe('value');
+  });
+
+  it('a real (non-cancellation) failure is shared, not retried', async () => {
+    const cache = new ResponseCache();
+    const b = new AbortController();
+    let fail;
+    const compute = vi.fn(() => new Promise((_r, rej) => (fail = rej)));
+    const pa = cache.wrap('k', compute, { signal: new AbortController().signal });
+    const pb = cache.wrap('k', compute, { signal: b.signal });
+    fail(new Error('HTTP 500'));
+    await expect(pa).rejects.toThrow('HTTP 500');
+    await expect(pb).rejects.toThrow('HTTP 500');
+    expect(compute).toHaveBeenCalledTimes(1);
+  });
+});

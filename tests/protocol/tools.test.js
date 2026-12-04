@@ -495,7 +495,7 @@ describe('summarize_awards', () => {
       [1000, 200],
     ]);
     expect(sc.meta).toMatchObject({ matching_records: 1300, analyzed_records: 1200, complete: false, requests_made: 3 });
-    expect(sc.meta.note).toMatch(/Analyzed the 1,200 most recent of 1,300 matching records/);
+    expect(sc.meta.note).toMatch(/Analyzed the 1,200 newest \(by application ID\) of 1,300 matching records/);
     expect(sc.totals.total_award_amount).toBe(12_000);
     expect(sc.totals.unique_core_projects).toBe(1200);
     expect(progress.map((p) => [p.progress, p.total])).toEqual([
@@ -713,7 +713,7 @@ describe('get_project', () => {
     ]);
     const sc = ok(await t.call('get_project', { appl_id: target.appl_id }), getProjectOutput);
     expect(projectBodies().filter((b) => b.criteria.sub_project_only)).toHaveLength(10);
-    expect(sc.notes.join(' ')).toMatch(/Subproject history covers the 5000 most recent of 9000 subproject records of U54MD007586/);
+    expect(sc.notes.join(' ')).toMatch(/Subproject history covers the 5000 newest \(by application ID\) of 9000 subproject records of U54MD007586/);
   });
 
   it('a parent award with more than 500 history records notes the truncation', async () => {
@@ -910,7 +910,7 @@ describe('search_pis', () => {
     ]);
     expect(projectBodies()[0].criteria).toEqual({ pi_names: [{ any_name: 'smith' }] });
     expect(sc.meta).toMatchObject({ matching_project_records: 1500, scanned_project_records: 1200, complete: false, investigators: 2 });
-    expect(sc.meta.note).toMatch(/Scanned the 1200 most recent of 1500/);
+    expect(sc.meta.note).toMatch(/Scanned the 1200 newest \(by application ID\) of 1500/);
 
     const scanned = dataset.slice(0, 1200);
     const smithCount = scanned.filter((r) => r.principal_investigators[0].profile_id === 11).length;

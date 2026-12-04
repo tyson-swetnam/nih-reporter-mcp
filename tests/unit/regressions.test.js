@@ -1,7 +1,7 @@
 /**
  * Regression tests for bugs found while building the v2 test suite.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../../src/config.js';
 import { stableStringify, ResponseCache } from '../../src/utils/cache.js';
 import { buildProjectCriteria, projectCriteriaSchema, toNameCriteria } from '../../src/schemas/criteria.js';
@@ -112,5 +112,31 @@ describe('production client wiring (createClients with only fetch injected)', ()
     clients.cache.set('reporter:x', { ok: true });
     for (let i = 0; i < 50; i += 1) clients.pmidCache.set(`pubmed:${i}`, { i });
     expect(clients.cache.get('reporter:x')).toEqual({ ok: true });
+  });
+});
+
+describe('single-flight + cancellation through ReporterClient', () => {
+  it('one caller cancelling does not fail another caller making the identical request', async () => {
+    const { ReporterClient } = await import('../../src/api/reporter-client.js');
+    const { ResponseCache } = await import('../../src/utils/cache.js');
+    let calls = 0;
+    const fetch = (_url, init) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise((_res, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason), { once: true }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ meta: { total: 1 }, results: [{ appl_id: 1 }] }), { headers: { 'content-type': 'application/json' } }));
+    };
+    const reporter = new ReporterClient({ cache: new ResponseCache(), fetch, rateLimiter: { acquire: async () => {} }, sleep: async () => {} });
+    const body = { criteria: { fiscal_years: [2024] }, offset: 0, limit: 1 };
+    const a = new AbortController();
+    const b = new AbortController();
+    const pa = reporter.searchProjects(body, { signal: a.signal });
+    const pb = reporter.searchProjects(body, { signal: b.signal });
+    await vi.waitFor(() => expect(calls).toBe(1));
+    a.abort();
+    await expect(pa).rejects.toMatchObject({ message: expect.stringMatching(/cancelled/) });
+    await expect(pb).resolves.toMatchObject({ results: [{ appl_id: 1 }] });
+    expect(calls).toBe(2);
   });
 });

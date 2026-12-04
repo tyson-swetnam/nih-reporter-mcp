@@ -97,7 +97,7 @@ export class ReporterClient {
         });
       }
       return data;
-    });
+    }, { signal, cancelledError: () => this.http.cancelled(`${this.baseURL}${path}`, { method: 'POST' }) });
   }
 }
 

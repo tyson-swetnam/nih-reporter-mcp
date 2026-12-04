@@ -166,7 +166,7 @@ export function createSearchPIsTool({ reporter }) {
             ...(complete
               ? {}
               : {
-                  note: `Scanned the ${records.length} most recent of ${total} matching project-year records; counts and totals cover only those. Increase max_records or add filters for complete figures.`,
+                  note: `Scanned the ${records.length} newest (by application ID) of ${total} matching project-year records; counts and totals cover only those. Increase max_records or add filters for complete figures.`,
                 }),
           },
           request: criteria,

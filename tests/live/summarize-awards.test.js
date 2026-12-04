@@ -71,7 +71,7 @@ describe('NM FY2024', () => {
     const res = await callTool('summarize_awards', { criteria: NM_2024, max_records: 100 });
     expect(res.meta).toMatchObject({ analyzed_records: 100, complete: false, requests_made: 1 });
     expect(res.meta.matching_records).toBeGreaterThan(100);
-    expect(res.meta.note).toMatch(/Analyzed the 100 most recent of [\d,]+ matching records/);
+    expect(res.meta.note).toMatch(/Analyzed the 100 newest \(by application ID\) of [\d,]+ matching records/);
     expect(res.totals.project_records).toBe(100);
   });
 });

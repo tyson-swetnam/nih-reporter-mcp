@@ -128,7 +128,7 @@ export function createSummarizeAwardsTool({ reporter }) {
         'Aggregate funding statistics for a project search: total and median award amounts, unique projects / organizations / PIs, ' +
         'and breakdowns by fiscal year, administering institute, organization, state, activity code, mechanism, organization type ' +
         'or contact PI. Uses the same criteria as search_awards. Subprojects are excluded by default because their amounts are ' +
-        'already included in the parent award. Large result sets are sampled up to max_records (most recent first).',
+        'already included in the parent award. Large result sets are sampled up to max_records (newest applications first, by appl_id).',
       inputSchema: summarizeAwardsInput,
       outputSchema: summarizeAwardsOutput,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
@@ -166,7 +166,7 @@ export function createSummarizeAwardsTool({ reporter }) {
         const complete = records.length >= total;
         if (!complete) {
           notes.push(
-            `Analyzed the ${records.length.toLocaleString('en-US')} most recent of ${total.toLocaleString('en-US')} matching records; ` +
+            `Analyzed the ${records.length.toLocaleString('en-US')} newest (by application ID) of ${total.toLocaleString('en-US')} matching records; ` +
               'figures cover only those. Narrow the criteria (e.g. by fiscal year) or raise max_records for complete totals.',
           );
         }
