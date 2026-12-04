@@ -140,7 +140,7 @@ src/prompts.js    investigator_portfolio, institution_funding_overview, research
 3. `ReporterClient.searchProjects` / `searchPublications` checks the result window, then `cache.wrap()`, then `HttpClient.request()`, which runs the rate limiter, timeout and retries.
 4. `transformers.js` turns raw records into summaries or details.
 5. `toolResult(structured)` returns `structuredContent` plus a JSON text block. The SDK validates it against `outputSchema`.
-6. Any thrown error becomes `toolErrorResult(error)`, which returns `isError: true` with `{error: {code, message, retryable, status?, details?}}`.
+6. Any error thrown inside a handler becomes `toolErrorResult(error)`, which returns `isError: true` with `{error: {code, message, retryable, status?, details?}}`. Arguments that fail schema validation never reach the handler. For those, the SDK itself returns `isError: true` with plain text (`Input validation error: ...`).
 
 **RePORTER endpoints:** there are only two, `POST /v2/projects/search` and `POST /v2/publications/search`. There is no GET-by-ID and no organizations endpoint. `get_project` is a search on `project_nums` or `appl_ids`.
 

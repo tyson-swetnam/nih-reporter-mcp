@@ -11,7 +11,9 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
 - **Node.js 20.12 or newer is required** (1.x needed 18). The server uses `process.loadEnvFile` and the global `fetch`.
 - **Tool input shapes changed.** Every input object is strict, so unknown keys, empty arrays and empty criteria are now rejected instead of ignored. See the [migration table](#migrating-from-1x).
 - **Tool output shapes changed.** Each tool returns `structuredContent` that matches a declared `outputSchema`: `meta` (paging or coverage), `request` (the criteria actually sent to RePORTER), and the results. Project records are normalized to stable snake_case fields with `null` for missing values.
-- **Tool errors** are returned as results with `isError: true` and a body of `{ "error": { "code", "message", "retryable", "details" } }`. `PAGINATION_LIMIT` was folded into `INVALID_PARAMS`, and `UNKNOWN_ERROR` was renamed `INTERNAL_ERROR`.
+- **Tool errors** are returned as results with `isError: true`.
+  - Errors raised while a tool runs return a body of `{ "error": { "code", "message", "retryable", "details" } }`.
+  - Schema validation failures return the SDK's plain-text `Input validation error: …` message. `PAGINATION_LIMIT` was folded into `INVALID_PARAMS`, and `UNKNOWN_ERROR` was renamed `INTERNAL_ERROR`.
 - **Configuration:**
   - `MCP_SERVER_NAME` and `MCP_SERVER_VERSION` were removed.
   - Default changes: `NIH_API_TIMEOUT` 30000 → 60000; `RATE_LIMIT_BURST_CAPACITY` 5 → 1, so NIH's 1 req/s limit is never exceeded; `CACHE_MAX_SIZE` 1000 → 500.
@@ -109,8 +111,8 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
 | `search_pis` | none | `org_states` | New |
 | none | none | `summarize_awards` | New tool |
 
-## [1.0.0] - 2025
+## [1.0.0] - 2025-10-04
 
 The first release: `search_awards`, `get_project`, `search_pis` and `get_publications` on `@modelcontextprotocol/sdk` 0.5. The 1.x documentation is archived in [docs/archive/v1/](docs/archive/v1/).
 
-[2.0.0]: https://github.com/tyson-swetnam/nih-reporter-mcp/compare/07b9fbb...2a58af2
+[2.0.0]: https://github.com/tyson-swetnam/nih-reporter-mcp/compare/07b9fbb...main

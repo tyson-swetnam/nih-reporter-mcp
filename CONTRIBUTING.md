@@ -133,7 +133,7 @@ In the description, explain what changed and why. Link related issues, and note 
 
 ## Reporting issues
 
-- **Bugs:** include the tool name, the exact arguments, the actual and expected result, your Node.js version and your MCP client. The `request` field in each tool result shows the exact criteria sent to RePORTER, so include it.
+- **Bugs:** include the tool name, the exact arguments, the actual and expected result, your Node.js version and your MCP client. The `request` field in the results of `search_awards`, `summarize_awards`, `search_pis` and `get_publications` shows the exact criteria sent to RePORTER, so include it.
 - **Feature requests:** describe the use case and an example query.
 - **Security vulnerabilities:** don't open a public issue. Use GitHub's private vulnerability reporting (the repository's **Security** tab, "Report a vulnerability").
 

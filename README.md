@@ -101,7 +101,10 @@ claude mcp add --transport http nih-reporter http://127.0.0.1:3000/mcp
 
 ## Tools
 
-All tools are read-only (`readOnlyHint`, `idempotentHint`, `openWorldHint`). Each returns `structuredContent` that matches its `outputSchema`, plus the same JSON as a text block. Errors come back as tool results with `isError: true` and a body of `{ "error": { "code", "message", ... } }`, so the model can correct its request. The error codes are `INVALID_PARAMS`, `NOT_FOUND`, `API_ERROR`, `RATE_LIMIT`, `TIMEOUT`, `NETWORK_ERROR` and `INTERNAL_ERROR`.
+All tools are read-only (`readOnlyHint`, `idempotentHint`, `openWorldHint`). Each returns `structuredContent` that matches its `outputSchema`, plus the same JSON as a text block. Every error comes back as a tool result with `isError: true`, so the model can correct its request.
+
+- **Arguments that fail schema validation** are rejected by the SDK before any API call, with a plain-text message (`Input validation error: Invalid arguments for tool …`). This covers unknown keys, empty arrays, empty criteria and bad formats.
+- **Errors raised while a tool runs** return JSON: `{ "error": { "code", "message", "retryable", ... } }`. The codes are `INVALID_PARAMS`, `NOT_FOUND`, `API_ERROR`, `RATE_LIMIT`, `TIMEOUT`, `NETWORK_ERROR` and `INTERNAL_ERROR`.
 
 | Tool | Purpose |
 |---|---|
