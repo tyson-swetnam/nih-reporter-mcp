@@ -188,7 +188,7 @@ describe('ResponseCache stats', () => {
 
   // BUG: lru-cache requires integer ttl/max; loadConfig passes any finite
   // number (e.g. CACHE_TTL=1500.5), so server start-up throws a TypeError.
-  it.fails('tolerates non-integer ttlMs / maxEntries from the environment', () => {
+  it('tolerates non-integer ttlMs / maxEntries from the environment', () => {
     expect(() => new ResponseCache({ ttlMs: 1500.5, maxEntries: 10.5 })).not.toThrow();
   });
 });

@@ -11,6 +11,10 @@ import { SUMMARY_INCLUDE_FIELDS } from './search-awards.js';
 import { NIHReporterError, ErrorCodes, toolErrorResult } from '../utils/errors.js';
 
 const HISTORY_LIMIT = 100;
+const PAGE = 500;
+// A subproject's own history must be filtered from ALL subproject rows of the
+// core (RePORTER cannot filter by subproject_id), so page through them.
+const MAX_SUBPROJECT_HISTORY_ROWS = 5_000;
 
 export const getProjectInput = z
   .object({
@@ -93,13 +97,45 @@ export function createGetProjectTool({ reporter, pubmed, icite }) {
         let historyRecords = records;
         const queriedByCore = args.project_number && core && args.project_number.trim().toUpperCase() === core.toUpperCase();
         if (core && !queriedByCore) {
-          const historyCriteria = raw.subproject_id ? { project_nums: [core], sub_project_only: true } : { project_nums: [core], exclude_subprojects: true };
-          const history = await reporter.searchProjects(
-            { criteria: historyCriteria, include_fields: HISTORY_FIELDS, offset: 0, limit: HISTORY_LIMIT, sort_field: 'fiscal_year', sort_order: 'desc' },
-            { signal },
-          );
-          historyRecords = history.results;
-          if (history.meta?.total > HISTORY_LIMIT) notes.push(`Fiscal-year history truncated to ${HISTORY_LIMIT} records.`);
+          if (raw.subproject_id) {
+            historyRecords = [];
+            let total = 0;
+            for (let offset = 0; offset < MAX_SUBPROJECT_HISTORY_ROWS; offset += PAGE) {
+              const page = await reporter.searchProjects(
+                {
+                  criteria: { project_nums: [core], sub_project_only: true },
+                  include_fields: HISTORY_FIELDS,
+                  offset,
+                  limit: PAGE,
+                  sort_field: 'fiscal_year',
+                  sort_order: 'desc',
+                },
+                { signal },
+              );
+              total = page.meta?.total ?? 0;
+              historyRecords.push(...page.results);
+              if (page.results.length < PAGE || historyRecords.length >= total) break;
+            }
+            if (historyRecords.length < total) {
+              notes.push(
+                `Subproject history covers the ${historyRecords.length} most recent of ${total} subproject records of ${core}; older fiscal years may be missing.`,
+              );
+            }
+          } else {
+            const history = await reporter.searchProjects(
+              {
+                criteria: { project_nums: [core], exclude_subprojects: true },
+                include_fields: HISTORY_FIELDS,
+                offset: 0,
+                limit: PAGE,
+                sort_field: 'fiscal_year',
+                sort_order: 'desc',
+              },
+              { signal },
+            );
+            historyRecords = history.results;
+            if (history.meta?.total > PAGE) notes.push(`Fiscal-year history truncated to the ${PAGE} most recent records.`);
+          }
         }
         const fiscal_year_history = historyRecords
           .filter((r) => (r.subproject_id ?? null) === (raw.subproject_id ?? null) && (!core || r.core_project_num === core))

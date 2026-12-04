@@ -1,0 +1,85 @@
+/**
+ * Regression tests for bugs found while building the v2 test suite.
+ */
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../../src/config.js';
+import { stableStringify, ResponseCache } from '../../src/utils/cache.js';
+import { buildProjectCriteria, projectCriteriaSchema, toNameCriteria } from '../../src/schemas/criteria.js';
+import { getPublicationsInput } from '../../src/tools/get-publications.js';
+
+describe('config: invalid numeric environment values fall back safely', () => {
+  it.each([
+    ['RATE_LIMIT_REQUESTS_PER_SECOND', '0', (c) => c.reporter.requestsPerSecond, 1],
+    ['RATE_LIMIT_REQUESTS_PER_SECOND', '-2', (c) => c.reporter.requestsPerSecond, 1],
+    ['RATE_LIMIT_REQUESTS_PER_SECOND', '0.5', (c) => c.reporter.requestsPerSecond, 0.5],
+    ['RATE_LIMIT_BURST_CAPACITY', '0', (c) => c.reporter.burstCapacity, 1],
+    ['RATE_LIMIT_BURST_CAPACITY', '2.6', (c) => c.reporter.burstCapacity, 3],
+    ['NIH_API_TIMEOUT', '-1', (c) => c.reporter.timeoutMs, 60_000],
+    ['NIH_API_MAX_RETRIES', '-3', (c) => c.reporter.maxRetries, 0],
+    ['NIH_API_MAX_RETRIES', '1.4', (c) => c.reporter.maxRetries, 1],
+    ['CACHE_TTL', '1500.5', (c) => c.cache.ttlMs, 1501],
+    ['CACHE_MAX_SIZE', '10.9', (c) => c.cache.maxEntries, 10],
+    ['MCP_HTTP_PORT', '0', (c) => c.http.port, 3000],
+  ])('%s=%s', (key, value, pick, expected) => {
+    expect(pick(loadConfig({ [key]: value }))).toBe(expected);
+  });
+
+  it('a config with zero rates still builds working clients', async () => {
+    const { createClients } = await import('../../src/server.js');
+    expect(() => createClients(loadConfig({ RATE_LIMIT_REQUESTS_PER_SECOND: '0', RATE_LIMIT_BURST_CAPACITY: '0', CACHE_TTL: '0.4' }))).not.toThrow();
+  });
+
+  it('CACHE_TTL=0 disables the cache instead of throwing', () => {
+    const c = loadConfig({ CACHE_TTL: '0' });
+    expect(new ResponseCache(c.cache).enabled).toBe(false);
+  });
+});
+
+describe('stableStringify matches JSON value semantics', () => {
+  it.each([
+    [[undefined], [null]],
+    [{ a: [undefined, 1] }, { a: [null, 1] }],
+    [{ a: undefined, b: 1 }, { b: 1 }],
+    [{ d: new Date('2024-01-02T00:00:00Z') }, { d: '2024-01-02T00:00:00.000Z' }],
+  ])('%j', (value, jsonEquivalent) => {
+    expect(stableStringify(value)).toBe(JSON.stringify(jsonEquivalent));
+  });
+
+  it('different arrays never share a key', () => {
+    expect(stableStringify({ a: [undefined] })).not.toBe(stableStringify({ a: [] }));
+  });
+});
+
+describe('person names never reach RePORTER in a form that matches nothing', () => {
+  it.each([
+    [{ any_name: 'Smith, John A' }, { last_name: 'Smith', first_name: 'John', middle_name: 'A' }],
+    [{ any_name: 'Smith, John', first_name: 'Jonathan' }, { last_name: 'Smith', first_name: 'Jonathan' }],
+    [{ any_name: '  John   Smith ' }, { any_name: 'John Smith' }],
+    [{ last_name: ' Smith ', first_name: '' }, { last_name: 'Smith' }],
+    ['Smith,', { last_name: 'Smith' }],
+    [', John', { first_name: 'John' }],
+  ])('%j', (input, expected) => {
+    expect(toNameCriteria(input)).toEqual(expected);
+  });
+
+  it('object any_name with a comma is split end-to-end', () => {
+    const parsed = projectCriteriaSchema.parse({ po_names: [{ any_name: 'Evans, Jovier' }] });
+    expect(buildProjectCriteria(parsed).po_names).toEqual([{ last_name: 'Evans', first_name: 'Jovier' }]);
+  });
+
+  it.each([',', ' , ', '--', { any_name: ',' }])('rejects name with no letters or digits: %j', (name) => {
+    expect(projectCriteriaSchema.safeParse({ pi_names: [name] }).success).toBe(false);
+  });
+});
+
+describe('get_publications PMID validation', () => {
+  it('accepts numbers and numeric strings', () => {
+    expect(getPublicationsInput.parse({ criteria: { pmids: [32995509, ' 22642909 '] } }).criteria.pmids).toEqual([32995509, 22642909]);
+  });
+
+  it.each([['PMC7445780'], [-5], [0], [1.5], ['10.1093/x']])('rejects %j with an explanatory message', (value) => {
+    const result = getPublicationsInput.safeParse({ criteria: { pmids: [value] } });
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error.issues)).toMatch(/PMIDs must be positive integers|too small|integer|Too small/i);
+  });
+});

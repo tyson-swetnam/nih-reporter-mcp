@@ -15,6 +15,10 @@ export const LIMITS = Object.freeze({
   // offset + limit must stay within the first 15,000 records of a result set.
   PROJECT_MAX_RESULT_WINDOW: 15_000,
   PUBLICATION_MAX_RESULT_WINDOW: 10_000,
+  // Past ~10,000 records RePORTER's latency explodes for SMALL pages
+  // (offset 9999/limit 1 took minutes or never answered) while full 500-record
+  // pages stay fast. Deep small-page requests are widened to 500 and sliced.
+  DEEP_OFFSET: 9_000,
 });
 
 export class ReporterClient {
@@ -59,9 +63,9 @@ export class ReporterClient {
    * @param {object} body - Full request body ({criteria, offset, limit, sort_field, ...})
    * @param {{signal?: AbortSignal}} [options]
    */
-  searchProjects(body, options = {}) {
+  async searchProjects(body, options = {}) {
     checkWindow(body, LIMITS.PROJECT_MAX_RESULT_WINDOW, 'project');
-    return this.post('/v2/projects/search', body, options);
+    return this.paged('/v2/projects/search', body, options);
   }
 
   /**
@@ -69,9 +73,17 @@ export class ReporterClient {
    * @param {object} body - Full request body ({criteria, offset, limit, sort_field, ...})
    * @param {{signal?: AbortSignal}} [options]
    */
-  searchPublications(body, options = {}) {
+  async searchPublications(body, options = {}) {
     checkWindow(body, LIMITS.PUBLICATION_MAX_RESULT_WINDOW, 'publication');
-    return this.post('/v2/publications/search', body, options);
+    return this.paged('/v2/publications/search', body, options);
+  }
+
+  async paged(path, body, options) {
+    const offset = body.offset ?? 0;
+    const limit = body.limit ?? 50;
+    if (offset < LIMITS.DEEP_OFFSET || limit >= LIMITS.MAX_LIMIT) return this.post(path, body, options);
+    const data = await this.post(path, { ...body, limit: LIMITS.MAX_LIMIT }, options);
+    return { ...data, meta: { ...data.meta, limit }, results: data.results.slice(0, limit) };
   }
 
   async post(path, body, { signal } = {}) {

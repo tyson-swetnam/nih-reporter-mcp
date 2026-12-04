@@ -126,30 +126,41 @@ export class HttpClient {
     const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
     const context = { service: this.service, method: init.method, url: redact(url) };
 
+    const classify = (error, phase) => {
+      if (callerSignal?.aborted) {
+        return new NIHReporterError(ErrorCodes.API_ERROR, `${this.service} request was cancelled`, context);
+      }
+      if (timeoutSignal.aborted || error?.name === 'TimeoutError') {
+        return new NIHReporterError(
+          ErrorCodes.TIMEOUT,
+          `${this.service} did not respond within ${this.timeoutMs} ms`,
+          { ...context, phase },
+          { retryable: true },
+        );
+      }
+      return new NIHReporterError(
+        ErrorCodes.NETWORK_ERROR,
+        `Network error ${phase === 'body' ? 'reading the response from' : 'contacting'} ${this.service}: ${error?.cause?.code || error?.message || error}`,
+        { ...context, phase },
+        { retryable: true },
+      );
+    };
+
     let response;
     try {
       response = await this.fetch(url, { ...init, signal });
     } catch (error) {
-      if (callerSignal?.aborted) {
-        throw new NIHReporterError(ErrorCodes.API_ERROR, `${this.service} request was cancelled`, context);
-      }
-      if (timeoutSignal.aborted || error?.name === 'TimeoutError') {
-        throw new NIHReporterError(
-          ErrorCodes.TIMEOUT,
-          `${this.service} did not respond within ${this.timeoutMs} ms`,
-          context,
-          { retryable: true },
-        );
-      }
-      throw new NIHReporterError(
-        ErrorCodes.NETWORK_ERROR,
-        `Network error contacting ${this.service}: ${error?.cause?.code || error?.message || error}`,
-        context,
-        { retryable: true },
-      );
+      throw classify(error, 'connect');
     }
 
-    const body = await readBody(response);
+    // The timeout also covers reading the body; a stalled or dropped body
+    // must be classified (and retried) like a failed connection.
+    let body;
+    try {
+      body = await readBody(response);
+    } catch (error) {
+      throw classify(error, 'body');
+    }
     if (response.ok) return body;
 
     const status = response.status;

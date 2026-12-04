@@ -11,6 +11,9 @@ export class ResponseCache {
    * @param {number} [options.maxEntries=500]
    */
   constructor({ enabled = true, ttlMs = 3_600_000, maxEntries = 500 } = {}) {
+    // lru-cache requires integer options; environment values may not be.
+    ttlMs = Math.round(Number(ttlMs));
+    maxEntries = Math.floor(Number(maxEntries));
     this.enabled = Boolean(enabled) && ttlMs > 0 && maxEntries > 0;
     this.stats = { hits: 0, misses: 0, sets: 0 };
     this.lru = this.enabled ? new LRUCache({ max: maxEntries, ttl: ttlMs }) : null;
@@ -72,11 +75,13 @@ export class ResponseCache {
   }
 }
 
+/** JSON.stringify with sorted object keys (same value semantics as JSON). */
 export function stableStringify(value) {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value.toJSON === 'function') return stableStringify(value.toJSON());
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map((v) => (v === undefined || typeof v === 'function' || typeof v === 'symbol' ? 'null' : stableStringify(v))).join(',')}]`;
   const keys = Object.keys(value)
-    .filter((k) => value[k] !== undefined)
+    .filter((k) => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
     .sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
 }

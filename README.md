@@ -131,7 +131,7 @@ The full reference, covering every parameter, output field and error, is in [doc
 |---|---|
 | Text | `text_search: {query, operator, fields}`. `operator` is `and` (default), `or` or `advanced` (AND/OR/NOT with parentheses). `fields` is any of `projecttitle`, `abstracttext`, `terms`; omit it to search all three. Matching is on whole words; use "quoted phrases" for phrases. |
 | People | `pi_names`, `po_names` (strings such as "First Last" or "Last, First", or `{first_name, last_name, middle_name, any_name}` objects), `pi_profile_ids`, `multi_pi_only` |
-| Organizations | `org_names` (substring), `org_names_exact_match`, `org_cities` (prefix), `org_states` (2-letter), `org_countries`, `cong_dists` ("NM-01"), `dept_types`, `organization_type` |
+| Organizations | `org_names` (all words, any order), `org_names_exact_match`, `org_cities` (prefix), `org_states` (2-letter), `org_countries`, `cong_dists` ("NM-01"), `dept_types`, `organization_type` |
 | Time | `fiscal_years`, `include_active_projects` (combined with `fiscal_years`, this *widens* the results), `project_start_date`, `project_end_date`, `award_notice_date`, `date_added` (each `{from_date, to_date}`, inclusive), `newly_added_projects_only` |
 | Funding | `agencies` ("NCI", "NIMH", "OD", "AHRQ", "ALLCDC", ...), `agency_match` (`admin` (default), `funding` or `admin_or_funding`), `activity_codes` ("R01"), `award_types` (application type `1`-`9`, `4C`, `4N`), `funding_mechanism` (`RP`, `SB`, `RC`, ...), `award_amount_range: {min_amount, max_amount}`, `opportunity_numbers`, `spending_categories: {values, match_all}`, `covid_response`, `multi_year_award_only` |
 | Identifiers | `project_nums` (full, core, or with a trailing `*` wildcard), `appl_ids` |
@@ -166,7 +166,7 @@ The tool sends MCP progress notifications when the client supplies a `progressTo
 |---|---|---|---|
 | `pi_name` | string | none | "First Last", "Last, First" or a last name. Each word is a case-insensitive substring match. |
 | `pi_profile_id` | integer | none | Give at least one of `pi_name` or `pi_profile_id`. |
-| `organization` | string | none | Organization name (substring match) |
+| `organization` | string | none | Organization name (every word must appear) |
 | `org_states` | string[] | none | 2-letter codes |
 | `fiscal_years` | integer[] | none | |
 | `max_records` | 1-2000 | 500 | Project-year records scanned, most recent first. `meta.complete` reports coverage. |
@@ -179,7 +179,7 @@ The tool sends MCP progress notifications when the client supplies a `progressTo
 | `criteria.core_project_nums` | string[] | none | Supports `*` wildcards ("R01GM1234*", "*GM123456") |
 | `criteria.project_nums` | string[] | none | Full numbers, converted to core numbers |
 | `criteria.appl_ids` | integer[] | none | Resolved to core numbers through a project search |
-| `criteria.pmids` | (integer or numeric string)[] | none | Give at least one criterion. Different criterion types are combined with AND. |
+| `criteria.pmids` | (integer or numeric string)[] | none | Give at least one criterion. `core_project_nums`, `project_nums` and `appl_ids` are merged (ORed); `pmids` further restricts them (AND). |
 | `pagination` | `{offset, limit}` | `{0, 25}` | `offset + limit` must be at most 10,000 |
 | `sort_order` | `desc` or `asc` | `desc` | Sorts by PMID, so `desc` puts the newest first |
 | `enrich` | boolean | `true` | Adds title, journal, authors, date, DOI and PMCID from PubMed |
@@ -309,7 +309,7 @@ Every setting is optional and comes from an environment variable. The server rea
 | Variable | Default | Description |
 |---|---|---|
 | `NIH_API_BASE_URL` | `https://api.reporter.nih.gov` | RePORTER API base URL |
-| `NIH_API_TIMEOUT` | `60000` | Timeout per attempt in ms. Deep pagination can be slow. |
+| `NIH_API_TIMEOUT` | `60000` | Timeout per attempt in ms. |
 | `NIH_API_MAX_RETRIES` | `3` | Retries for 429/502/503/504, timeouts and network errors (exponential back-off; `Retry-After` is honored) |
 | `RATE_LIMIT_REQUESTS_PER_SECOND` | `1` | RePORTER request rate. NIH asks for no more than 1. |
 | `RATE_LIMIT_BURST_CAPACITY` | `1` | Token-bucket burst size |

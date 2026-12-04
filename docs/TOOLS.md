@@ -153,7 +153,7 @@ String lists (`org_names`, `org_cities` and so on) hold 1 to 100 non-empty strin
 
 | Parameter | Type | Constraints | Description |
 |---|---|---|---|
-| `org_names` | string[] | 1 to 100 | Case-insensitive **substring** match. `"NEW MEXICO"` also matches NEW MEXICO STATE UNIVERSITY. |
+| `org_names` | string[] | 1 to 100 | Every word must appear in the name (case-insensitive, any order). `"NEW MEXICO"` also matches NEW MEXICO STATE UNIVERSITY; `"NEW MEXICO HEALTH"` also matches NEW MEXICO STATE DEPARTMENT OF HEALTH. |
 | `org_names_exact_match` | string[] | 1 to 100 | **Exact** name, case-insensitive, e.g. `"UNIVERSITY OF NEW MEXICO"`. |
 | `org_cities` | string[] | 1 to 100 | Case-insensitive **prefix** match. |
 | `org_states` | string[] | 1 to 60; 2 letters | US state or territory postal codes. Uppercased for you (the API is case-sensitive). |
@@ -410,9 +410,9 @@ Requests are made in this order:
    - The most recent fiscal year becomes `project`, a detail record. If a number matched several fiscal-year records, a note says which year is shown.
 2. **Fiscal-year history.**
    - When the query was the core number itself, the records from step 1 are the history.
-   - Otherwise (a full number or `appl_id`), one more request fetches up to 100 records for the core number. For a subproject, it keeps only records with the same `subproject_id`. For anything else, subprojects are excluded.
-   - If there are more than 100 records, a note says the history was truncated.
-   - For a subproject of a large multi-project award, the 100-record cap applies to *all* subprojects of the core number across years before the list is filtered to one `subproject_id`, so the history can be incomplete.
+   - Otherwise (a full number or `appl_id`), more requests fetch the core number's records:
+     - For a parent award: one request for up to 500 records with subprojects excluded. If there are more, a note says the history was truncated.
+     - For a subproject: RePORTER cannot filter by `subproject_id`, so the server pages through all subproject records of the core (500 per request, up to 5,000 rows) and keeps those with the same `subproject_id`. If the cap is hit, a note says older fiscal years may be missing.
 3. **Subprojects** (`include_subprojects`). Fetches up to 500 subprojects of the core number for the same fiscal year, sorted by `subproject_id`. If the record is itself a subproject, this step is skipped and a note says so.
 4. **Publications** (`include_publications`). Queries the publications endpoint for the core project number, sorted by PMID descending, then enriches the results from PubMed ESummary. iCite metrics are not fetched here; use `get_publications` for those. If there are more links than `publication_limit`, a note points to `get_publications`.
 
@@ -450,7 +450,7 @@ Give at least one of `pi_name` or `pi_profile_id`. If you give both, both filter
 |---|---|---|---|
 | `pi_name` | string | | 1 to 200 chars. `"First Last"`, `"Last, First"` or a last name. Case-insensitive; each word is a substring match (see [Name matching](#name-matching)). |
 | `pi_profile_id` | int | | Positive. NIH PI profile ID (exact). |
-| `organization` | string | | Organization name, substring match (sent as `org_names`). |
+| `organization` | string | | Organization name; every word must appear (sent as `org_names`). |
 | `org_states` | string[] | | ≥ 1 item; 2-letter codes, uppercased. |
 | `fiscal_years` | int[] | | 1 to 50; each 1985 to 2100. |
 | `max_records` | int | 500 | 1 to 2000. Most project-year records to scan, 500 per request. Raise it for prolific investigators or common names. |
@@ -566,7 +566,7 @@ Each prompt returns one user message with step-by-step tool calls for the model 
 | Prompt | Arguments | Workflow |
 |---|---|---|
 | `investigator_portfolio` | `pi_name` (required), `organization` (optional) | `search_pis` to identify the profile, then `summarize_awards` by `pi_profile_ids` grouped by fiscal year, activity code and admin IC, then `get_project` with publications for the main projects |
-| `institution_funding_overview` | `organization` (required; the name as it appears in RePORTER), `fiscal_year` (required, e.g. `"2024"`) | `summarize_awards` grouped by IC, activity code, organization and contact PI (checking that the substring match pulled in only the intended organizations), then `search_awards` sorted by `award_amount` |
+| `institution_funding_overview` | `organization` (required; the name as it appears in RePORTER), `fiscal_year` (required, e.g. `"2024"`) | `summarize_awards` grouped by IC, activity code, organization and contact PI (checking that the word match pulled in only the intended organizations), then `search_awards` sorted by `award_amount` |
 | `research_topic_landscape` | `topic` (required), `fiscal_years` (optional, comma-separated, e.g. `"2022,2023,2024"`) | `summarize_awards` with an `and` text search grouped by fiscal year, IC, organization and activity code, then `search_awards` for representative projects |
 
 Prompt arguments are strings, as MCP requires.

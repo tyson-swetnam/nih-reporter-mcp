@@ -21,7 +21,7 @@ funded projects from FY1985 onward and are refreshed weekly.
 |---|---|
 | text_search | Whole words, no stemming/wildcards. "and" (default) requires all words, "or" any word, "advanced" supports AND/OR/NOT/parentheses. "Quoted phrases" work in every mode. |
 | pi_names / po_names | Each word is a case-insensitive substring ("Abbo" matches "Abbott" and "Benhabbour"). "Last, First" is converted to first + last name. |
-| org_names | Case-insensitive substring. org_names_exact_match is exact (case-insensitive). |
+| org_names | Every word must appear in the name, case-insensitive, any order ("NEW MEXICO HEALTH" also matches "NEW MEXICO STATE DEPARTMENT OF HEALTH"). org_names_exact_match is exact (case-insensitive). |
 | org_cities | Case-insensitive prefix. |
 | org_states | 2-letter codes. cong_dists like "NM-01". |
 | agencies | Administering IC by default ("NCI", "NIMH", "OD"); agency_match="funding" matches any funding IC. Use "ALLCDC" for all of CDC. |

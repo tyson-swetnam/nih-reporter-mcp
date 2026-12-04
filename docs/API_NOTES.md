@@ -50,7 +50,7 @@ These were checked at record level. Multiple values within one criterion are ORe
 | `advanced_text_search` | Whole words, no stemming, no wildcards. Quoted phrases work with every operator. `search_field` takes a comma list that is ORed across fields. | Insensitive |
 | `pi_names`, `po_names` | Each word is a **substring** (`Abbo` matches Benhabbour). `any_name` words are ANDed. A comma in `any_name` matches nothing. A trailing `*` changes nothing. | Insensitive |
 | `pi_profile_ids`, `appl_ids` | Exact. Numeric strings are coerced. | — |
-| `org_names` | Substring (`*` is harmless) | Insensitive |
+| `org_names` | Every word must appear, any order (`*` is harmless); "NEW MEXICO HEALTH" also matches "NEW MEXICO STATE DEPARTMENT OF HEALTH" | Insensitive |
 | `org_names_exact_match`, `dept_types`, `organization_type` | Exact. `organization_type` also accepts codes, but codes are shared across names, so prefer names. | Insensitive |
 | `org_cities` | **Prefix** (`ALBUQ` matches, `BUQUERQUE` doesn't) | Insensitive |
 | `org_states` | Exact 2-letter code | **Sensitive** (`nm` returns 0) |
@@ -143,7 +143,7 @@ The server exposes 21 of the working fields under friendlier names; see [TOOLS.m
 **Deep offsets with small limits are extremely slow.** In one run, projects at offset 9,999 took 4.5 s with limit 100, 18 s with limit 10, and 165 s with limit 1. Offset 14,999 with limit 1 timed out after 200 s. Other probes were running at the same time, but the pattern held across runs.
 
 - When paging deep, use `limit: 500`, or better, narrow the criteria (by fiscal year, IC and so on).
-- The server's RePORTER timeout is 60 s (`NIH_API_TIMEOUT`), and timeouts are retried, so a very slow deep page can take several minutes before it fails.
+- Full 500-record pages stay fast at any offset (offset 14,999 with limit 500 answers in about 3 s). The server therefore widens every request at offset >= 9,000 with a limit below 500 to limit 500 and returns only the requested slice (`LIMITS.DEEP_OFFSET` in `src/api/reporter-client.js`). Verified live: offsets 9,999 / 14,999 with limit 1-2 now answer in 2-3 s.
 - `summarize_awards` and `search_pis` page with `limit: 500` (only the last page is smaller, when `max_records` isn't a multiple of 500).
 
 ## Errors

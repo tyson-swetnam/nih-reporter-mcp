@@ -21,7 +21,7 @@ export const searchPIsInput = z
       .optional()
       .describe('Investigator name: "First Last", "Last, First" or a last name. Case-insensitive; each word matches as a substring.'),
     pi_profile_id: z.number().int().positive().optional().describe('NIH PI profile ID (exact)'),
-    organization: nonEmptyString.optional().describe('Organization name filter (substring match), e.g. "UNIVERSITY OF NEW MEXICO"'),
+    organization: nonEmptyString.optional().describe('Organization filter: every word must appear in the organization name (case-insensitive, any order), e.g. "UNIVERSITY OF NEW MEXICO"'),
     org_states: z
       .array(z.string().trim().regex(/^[A-Za-z]{2}$/).transform((s) => s.toUpperCase()))
       .min(1)

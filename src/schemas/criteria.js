@@ -82,9 +82,12 @@ export const PROJECT_SORT_FIELDS = Object.freeze({
   is_active: 'is_active',
 });
 
+const HAS_NAME_CHAR = /[\p{L}\p{N}]/u;
+const nameString = nonEmptyString.refine((s) => HAS_NAME_CHAR.test(s), 'Name must contain at least one letter or digit');
+
 const nameObject = z
   .object({
-    any_name: nonEmptyString.optional().describe('Matches first, middle or last name; tokens are ANDed substrings'),
+    any_name: nameString.optional().describe('Matches first, middle or last name; tokens are ANDed substrings. "Last, First" is split automatically.'),
     first_name: nonEmptyString.optional(),
     middle_name: nonEmptyString.optional(),
     last_name: nonEmptyString.optional(),
@@ -94,7 +97,7 @@ const nameObject = z
 
 const personNames = (who) =>
   z
-    .array(z.union([nonEmptyString, nameObject]))
+    .array(z.union([nameString, nameObject]))
     .min(1)
     .max(50)
     .describe(
@@ -144,7 +147,10 @@ export const projectCriteriaShape = {
   multi_pi_only: z.boolean().optional().describe('true: only projects with multiple PIs'),
 
   // --- Organizations --------------------------------------------------------
-  org_names: stringList('Organization names; case-insensitive substring match (e.g. "JOHNS HOPKINS")').optional(),
+  org_names: stringList(
+    'Organization names. Every word must appear in the name (case-insensitive, any order), e.g. "JOHNS HOPKINS"; ' +
+      '"NEW MEXICO HEALTH" also matches "NEW MEXICO STATE DEPARTMENT OF HEALTH". Use org_names_exact_match for one specific organization.',
+  ).optional(),
   org_names_exact_match: stringList('Exact organization names (case-insensitive), e.g. "UNIVERSITY OF NEW MEXICO"').optional(),
   org_cities: stringList('Organization cities; case-insensitive prefix match').optional(),
   org_states: z
@@ -275,19 +281,42 @@ export const projectCriteriaSchema = z
       'Provide at least one search criterion. (An empty search would return all ~3 million projects; e.g. add fiscal_years.)',
   });
 
-/** "Smith, John A" -> {last_name, first_name, middle_name}; "John Smith" -> {any_name} */
+const clean = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
+
+/** "Smith, John A" -> {last_name, first_name, middle_name} (RePORTER's any_name matches nothing when it contains a comma). */
+function splitCommaName(name) {
+  const [last, rest = ''] = name.split(',', 2).map(clean);
+  const [first, ...middle] = rest.split(' ').filter(Boolean);
+  const out = {};
+  if (last) out.last_name = last;
+  if (first) out.first_name = first;
+  if (middle.length) out.middle_name = middle.join(' ');
+  return out;
+}
+
+/**
+ * Normalize a person-name criterion for RePORTER.
+ *   "Smith, John A" -> {last_name, first_name, middle_name}
+ *   "John Smith"    -> {any_name}
+ *   {any_name: "Smith, John"} -> split the same way; explicit fields win
+ * Empty parts are dropped.
+ */
 export function toNameCriteria(name) {
-  if (typeof name !== 'string') return { ...name };
-  const trimmed = name.trim().replace(/\s+/g, ' ');
-  if (trimmed.includes(',')) {
-    const [last, rest = ''] = trimmed.split(',', 2).map((s) => s.trim());
-    const [first, ...middle] = rest.split(' ').filter(Boolean);
-    const out = { last_name: last };
-    if (first) out.first_name = first;
-    if (middle.length) out.middle_name = middle.join(' ');
-    return out;
+  if (typeof name === 'string') {
+    const trimmed = clean(name);
+    return trimmed.includes(',') ? splitCommaName(trimmed) : { any_name: trimmed };
   }
-  return { any_name: trimmed };
+  const out = {};
+  for (const key of ['any_name', 'first_name', 'middle_name', 'last_name']) {
+    const value = clean(name?.[key]);
+    if (value) out[key] = value;
+  }
+  if (out.any_name?.includes(',')) {
+    const split = splitCommaName(out.any_name);
+    delete out.any_name;
+    return { ...split, ...out };
+  }
+  return out;
 }
 
 /** Make a date range inclusive of the whole to_date day. */

@@ -8,14 +8,10 @@ import { LIMITS } from '../api/reporter-client.js';
 import { findPublications, toCoreProjectNum } from '../api/publications.js';
 import { NIHReporterError, ErrorCodes, toolErrorResult } from '../utils/errors.js';
 
-const pmid = z.union([
-  z.number().int().positive(),
-  z
-    .string()
-    .trim()
-    .regex(/^\d{1,9}$/, 'PMIDs are numeric')
-    .transform(Number),
-]);
+const pmid = z.preprocess(
+  (v) => (typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : v),
+  z.number({ error: 'PMIDs must be positive integers (e.g. 32995509), not PMCIDs or DOIs' }).int().positive().max(999_999_999),
+);
 
 export const getPublicationsInput = z
   .object({
@@ -46,7 +42,8 @@ export const getPublicationsInput = z
         message: 'Provide at least one of core_project_nums, project_nums, appl_ids or pmids',
       })
       .describe(
-        'Publication filters. Different filter types are combined with AND (e.g. pmids AND core_project_nums). ' +
+        'Publication filters. core_project_nums, project_nums and appl_ids are merged into one list of projects (ORed); ' +
+          'pmids, if also given, further restricts to those PMIDs (AND). ' +
           'RePORTER cannot search publications by text, year or author: find projects with search_awards first.',
       ),
     pagination: pagination(LIMITS.PUBLICATION_MAX_RESULT_WINDOW, 25).optional(),

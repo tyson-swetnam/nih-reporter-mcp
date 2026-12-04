@@ -105,7 +105,6 @@ describe('ReporterClient', () => {
     it.each(projects)('projects: rejects %s', async (_label, page) => {
       const fetch = mockFetch(() => ({ results: [] }));
       const client = reporter(fetch);
-      // async wrapper: checkWindow currently throws synchronously (see BUG test below)
       const err = await (async () => client.searchProjects({ criteria: { fiscal_years: [2024] }, ...page }))().catch((e) => e);
       expect(err).toBeInstanceOf(NIHReporterError);
       expect(err.code).toBe('INVALID_PARAMS');
@@ -114,8 +113,6 @@ describe('ReporterClient', () => {
 
     it.each([
       ['offset + limit = 15,000', { offset: 14_500, limit: 500 }],
-      ['offset 14,999 + limit 1', { offset: 14_999, limit: 1 }],
-      ['offset 14,950 with default limit 50', { offset: 14_950 }],
       ['limit 500', { offset: 0, limit: 500 }],
       ['limit 1', { limit: 1 }],
       ['no paging fields', {}],
@@ -123,6 +120,27 @@ describe('ReporterClient', () => {
       const fetch = mockFetch(() => ({ results: [] }));
       await expect(reporter(fetch).searchProjects({ criteria: { fiscal_years: [2024] }, ...page })).resolves.toEqual({ results: [] });
       expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['offset 14,999 + limit 1', { offset: 14_999, limit: 1 }, 1],
+      ['offset 14,950 with default limit 50', { offset: 14_950 }, 50],
+      ['offset 9,000 + limit 20', { offset: 9_000, limit: 20 }, 20],
+    ])('projects: accepts deep %s, widening the request to 500 and slicing', async (_label, page, limit) => {
+      const rows = Array.from({ length: 500 }, (_, i) => ({ appl_id: i + 1 }));
+      const fetch = mockFetch(() => ({ meta: { total: 20_000, limit: 500 }, results: rows }));
+      const out = await reporter(fetch).searchProjects({ criteria: { fiscal_years: [2024] }, ...page });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ offset: page.offset, limit: 500 });
+      expect(out.results).toHaveLength(limit);
+      expect(out.results[0]).toEqual({ appl_id: 1 });
+      expect(out.meta).toEqual({ total: 20_000, limit });
+    });
+
+    it('projects: does not widen shallow pages (offset 8,999)', async () => {
+      const fetch = mockFetch(() => ({ results: [] }));
+      await reporter(fetch).searchProjects({ criteria: { fiscal_years: [2024] }, offset: 8_999, limit: 1 });
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ offset: 8_999, limit: 1 });
     });
 
     it('projects: error message explains the 15,000 window', async () => {
@@ -166,7 +184,7 @@ describe('ReporterClient', () => {
     // invalid window throws instead of returning a rejected promise. A caller using
     // `client.searchProjects(body).catch(handler)` (or Promise.allSettled over
     // already-started calls) crashes instead of handling the error.
-    it.fails('returns a rejected promise (not a synchronous throw) for an invalid window', async () => {
+    it('returns a rejected promise (not a synchronous throw) for an invalid window', async () => {
       const client = reporter(mockFetch(() => ({ results: [] })));
       let result;
       expect(() => {
@@ -176,7 +194,7 @@ describe('ReporterClient', () => {
     });
 
     it('exposes the verified limits', () => {
-      expect(LIMITS).toEqual({ MAX_LIMIT: 500, PROJECT_MAX_RESULT_WINDOW: 15_000, PUBLICATION_MAX_RESULT_WINDOW: 10_000 });
+      expect(LIMITS).toEqual({ MAX_LIMIT: 500, PROJECT_MAX_RESULT_WINDOW: 15_000, PUBLICATION_MAX_RESULT_WINDOW: 10_000, DEEP_OFFSET: 9_000 });
     });
   });
 

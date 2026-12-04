@@ -598,7 +598,7 @@ describe('get_project', () => {
         criteria: { project_nums: ['R33MH125126'], exclude_subprojects: true },
         include_fields: HISTORY_FIELDS,
         offset: 0,
-        limit: 100,
+        limit: 500,
         sort_field: 'fiscal_year',
         sort_order: 'desc',
       },
@@ -648,7 +648,7 @@ describe('get_project', () => {
   // BUG (src/tools/get-project.js:96-98): the history of a subproject is
   // fetched as the most recent 100 rows of ALL subprojects of the core and
   // then filtered to one subproject_id, so large centers lose older years.
-  it.fails('BUG: subproject fiscal-year history covers every year, not just the newest 100 rows of the whole core', async () => {
+  it('subproject fiscal-year history covers every year, not just the newest 100 rows of the whole core', async () => {
     // A center with 40 subprojects per year, FY2015-2024: subproject "0007"
     // has 10 fiscal-year records.
     const rows = [];
@@ -1067,7 +1067,7 @@ describe('get_publications', () => {
   // BUG (src/tools/get-publications.js:11-17): the custom "PMIDs are numeric"
   // message is swallowed by the zod union; clients only see
   // "Invalid input at criteria.pmids[0]".
-  it.fails('BUG: a non-numeric PMID error message says what is wrong', async () => {
+  it('a non-numeric PMID error message says what is wrong', async () => {
     await setup([routes.publications(reporterPage([]))]);
     inputError(await t.call('get_publications', { criteria: { pmids: ['PMC123'] } }), /PMIDs are numeric|numeric|integer|number/i);
     expect(t.requests).toHaveLength(0);

@@ -453,13 +453,13 @@ describe('toNameCriteria', () => {
   // and "," yields {last_name: ''}: a name criterion with no usable value. Both
   // strings pass the schema (nonEmptyString). Empty values should be dropped,
   // and a name with no usable part rejected.
-  it.fails('does not emit an empty last_name for ", John"', () => {
+  it('does not emit an empty last_name for ", John"', () => {
     const out = toNameCriteria(', John');
     expect(out.first_name).toBe('John');
     expect(out).not.toHaveProperty('last_name', '');
   });
 
-  it.fails('rejects a pi name that has no name part at all (",")', () => {
+  it('rejects a pi name that has no name part at all (",")', () => {
     expect(projectCriteriaSchema.safeParse({ pi_names: [','] }).success).toBe(false);
   });
 });
@@ -666,7 +666,7 @@ describe('buildProjectCriteria', () => {
   // BUG (src/schemas/criteria.js:280 + :87): object-form {any_name: "Smith, John"} is
   // accepted and passed through verbatim; RePORTER matches nothing for an
   // any_name containing a comma, so the search silently returns 0 rows.
-  it.fails('does not let a comma-containing any_name object reach RePORTER (matches nothing)', () => {
+  it('does not let a comma-containing any_name object reach RePORTER (matches nothing)', () => {
     // RePORTER's pi_names.any_name matches nothing when it contains a comma.
     // The string form is normalized by toNameCriteria; the object form should
     // either be rejected by the schema or normalized the same way.

@@ -174,7 +174,7 @@ These were verified by live probing on 2026-12-04. The digest is in `docs/API_NO
 6. **`pi_names` and `po_names` must be objects.** A comma in `any_name` matches nothing, so `toNameCriteria()` splits "Last, First". Matching is a case-insensitive substring match on each token, with tokens ANDed.
 7. **`to_date` is compared as midnight**, so the server sends `T23:59:59`.
 8. **Most `sort_field` values return HTTP 500.** Only the whitelist in `PROJECT_SORT_FIELDS` is allowed. Publications sort by `pmid`, because ties on the default sort are nondeterministic.
-9. **Result windows:** projects stop at offset + limit 15,000 and publications at 10,000. The page size is 1-500. Small limits at deep offsets can take minutes, so use limit 500.
+9. **Result windows:** projects stop at offset + limit 15,000 and publications at 10,000. The page size is 1-500. Small limits at deep offsets can take minutes on NIH's side, so `ReporterClient` widens any request at offset >= 9,000 to limit 500 and slices the result (`LIMITS.DEEP_OFFSET`).
 10. **`include_fields` must be PascalCase** (`ApplId`, `ProjectTitle`). Invalid names are dropped silently, and `[]` returns empty objects.
 11. **`include_active_projects` with `fiscal_years` widens the results** (a union); on its own it filters to active projects.
 12. **Activity codes must be exactly 3 characters**; anything else returns HTTP 400. `agencies: ["CDC"]` matches almost nothing, so use `ALLCDC`.

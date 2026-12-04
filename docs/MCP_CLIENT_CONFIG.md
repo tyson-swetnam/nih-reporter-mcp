@@ -279,7 +279,7 @@ Running `node /absolute/path/to/nih-reporter-mcp/src/index.js` in a terminal sho
 
 **Calls are slow.** This is expected. The server enforces NIH's limit of 1 request per second.
 - `summarize_awards` makes one request per 500 records, so `max_records: 10000` takes at least 20 seconds.
-- Deep pagination (offsets near 10,000 or more with small limits) can take minutes on NIH's side.
+- Deep pagination: NIH answers small pages at offsets near 10,000+ very slowly, so the server requests 500-record pages there and slices them; deep pages take a few seconds.
 - Narrow the criteria (by fiscal year, for example) instead.
 - Repeated calls are served from the 1-hour cache.
 - Raising `RATE_LIMIT_REQUESTS_PER_SECOND` above 1 goes against NIH policy and can get your IP blocked.

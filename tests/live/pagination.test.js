@@ -38,9 +38,6 @@ describe('search_awards paging', () => {
   });
 
   it('the API serves the end of the 15,000-record window (offset 14,980, limit 20)', async () => {
-    // NOTE (verified live 2026-12): beyond offset ~10,000 the API's latency grows
-    // with offset/limit: offset 14,980 + limit 20 takes ~16 s, while offset >= 9,999
-    // with limit 1-2 does not answer within 150 s. Keep the limit >= 20 here.
     const res = await searchAwards({ fiscal_years: [2024] }, { offset: 14_980, limit: 20 });
     expect(res.meta.total).toBeGreaterThan(15_000);
     expect(res.results).toHaveLength(20);
@@ -49,12 +46,24 @@ describe('search_awards paging', () => {
     expect(res.meta.note).toMatch(/first 15,000/);
   });
 
+  it.each([
+    [14_999, 1],
+    [9_999, 2],
+  ])('deep small pages answer quickly (offset %i, limit %i) because they are widened to 500 and sliced', async (offset, limit) => {
+    // Verified live 2026-12: unwidened, offset >= 9,999 with limit 1-2 did not
+    // answer within 150 s; widened requests answer in a few seconds.
+    const started = performance.now();
+    const res = await searchAwards({ fiscal_years: [2024] }, { offset, limit });
+    expect(res.results).toHaveLength(limit);
+    expect(res.meta.limit).toBe(limit);
+    expect(performance.now() - started).toBeLessThan(45_000);
+  });
+
   it('offset + limit beyond 15,000 is rejected before any request is made', async () => {
     const before = requestCounts.reporter;
     const err = await callToolError('search_awards', { criteria: { fiscal_years: [2024] }, pagination: { offset: 14_990, limit: 20 } });
     expect(err.message).toMatch(/15,000/);
-    // (searchProjects throws synchronously here, so wrap it in an async function.)
-    await expect((async () => reporter.searchProjects({ criteria: { fiscal_years: [2024] }, offset: 14_999, limit: 2 }))()).rejects.toMatchObject({
+    await expect(reporter.searchProjects({ criteria: { fiscal_years: [2024] }, offset: 14_999, limit: 2 })).rejects.toMatchObject({
       code: ErrorCodes.INVALID_PARAMS,
     });
     expect(requestCounts.reporter).toBe(before);

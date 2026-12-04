@@ -428,10 +428,8 @@ describe('HttpClient body-read failures', () => {
     });
   }
 
-  // BUG: readBody() runs outside the try/catch in HttpClient.attempt(), so a
-  // timeout while the body is streaming escapes as a raw DOMException
-  // (TimeoutError) instead of a retryable NIHReporterError(TIMEOUT).
-  it.fails('a timeout while reading the response body is a retryable TIMEOUT', async () => {
+  // The per-attempt timeout also covers reading the body.
+  it('a timeout while reading the response body is a retryable TIMEOUT', async () => {
     const { http } = client({ fetch: stallingBodyFetch(), timeoutMs: 20, maxRetries: 0 });
     const error = await catchError(http.request(URL_));
     expect(error).toBeInstanceOf(NIHReporterError);
@@ -439,9 +437,8 @@ describe('HttpClient body-read failures', () => {
     expect(error.retryable).toBe(true);
   });
 
-  // BUG (same root cause): a connection reset mid-body (undici rejects text()
-  // with TypeError "terminated") is neither wrapped nor retried.
-  it.fails('a network error while reading the body is a retryable NETWORK_ERROR and is retried', async () => {
+  // A connection reset mid-body (undici rejects text() with "terminated").
+  it('a network error while reading the body is a retryable NETWORK_ERROR and is retried', async () => {
     const broken = {
       ok: true,
       status: 200,
@@ -455,11 +452,24 @@ describe('HttpClient body-read failures', () => {
     expect(await http.request(URL_)).toEqual({ ok: 1 });
   });
 
-  it('documents current behaviour: body-read timeout surfaces as a raw TimeoutError', async () => {
-    const { http } = client({ fetch: stallingBodyFetch(), timeoutMs: 20, maxRetries: 0 });
-    const error = await catchError(http.request(URL_));
-    expect(error).not.toBeInstanceOf(NIHReporterError);
-    expect(error.name).toBe('TimeoutError');
+  it('a caller abort while reading the body is a non-retryable cancellation', async () => {
+    const controller = new AbortController();
+    const fetch = vi.fn(async (_url, init) => {
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"partial":'));
+          init.signal.addEventListener('abort', () => c.error(init.signal.reason), { once: true });
+        },
+      });
+      setTimeout(() => controller.abort(), 5);
+      return new Response(stream, { status: 200 });
+    });
+    const { http } = client({ fetch, maxRetries: 2 });
+    const error = await catchError(http.request(URL_, { signal: controller.signal }));
+    expect(error).toBeInstanceOf(NIHReporterError);
+    expect(error.message).toMatch(/cancelled/);
+    expect(error.retryable).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 
