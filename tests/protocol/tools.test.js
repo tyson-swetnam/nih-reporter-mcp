@@ -471,6 +471,10 @@ describe('summarize_awards', () => {
       [1200, 1200],
     ]);
     expect(progress[0].message).toBe('Fetched 500 records');
+    const sent = t.notifications('notifications/progress');
+    expect(sent).toHaveLength(3);
+    expect(new Set(sent.map((n) => n.params.progressToken)).size).toBe(1);
+    expect(sent[0].params.progressToken).toBeDefined();
   });
 
   it('stops paging when the API runs out of records', async () => {
@@ -491,10 +495,9 @@ describe('summarize_awards', () => {
 
   it('sends no progress notifications without a progress token', async () => {
     await setup([routes.projects(pagedReply(RECORDS))]);
-    const notifications = [];
-    t.client.fallbackNotificationHandler = async (n) => notifications.push(n);
     ok(await t.call('summarize_awards', { criteria: { fiscal_years: [2024] } }), summarizeAwardsOutput);
-    expect(notifications.filter((n) => n.method === 'notifications/progress')).toEqual([]);
+    expect(t.serverMessages.length).toBeGreaterThan(0); // the recorder works (initialize/list/call responses)
+    expect(t.notifications('notifications/progress')).toEqual([]);
   });
 
   it('exclude_subprojects=false keeps subprojects (nothing sent, no note); sub_project_only is passed through', async () => {
@@ -801,7 +804,7 @@ describe('search_pis', () => {
     expect(Object.keys(byId).sort()).toEqual(['11', '12']); // Bob Jones (co-PI) is not a match
     expect(byId[11]).toMatchObject({ project_count: smithCount, contact_pi_on: smithCount, total_award_amount: smithCount * 10, titles: ['PROFESSOR'] });
     expect(byId[11].organizations.sort()).toEqual(['ORG A', 'ORG C']);
-    expect(byId[11].name.toLowerCase()).toContain('smith');
+    expect(byId[11].name).toBe('Jane Smith'); // first record seen; later spellings merge into the same profile
     expect(byId[12]).toMatchObject({ name: 'John Smithers', project_count: 1200 - smithCount, total_award_amount: (1200 - smithCount) * 5 });
     // sorted by project_count desc
     expect(sc.investigators[0].profile_id).toBe(11);
@@ -835,6 +838,7 @@ describe('search_pis', () => {
     expect(sc.investigators[0].projects).toHaveLength(1);
     expect(sc.investigators[0].projects[0]).toMatchObject({ subproject_id: null, award_amount: 1_724_714 });
 
+    expect(t.fake.unmatched).toEqual([]);
     await t.close();
     await setup([routes.projects(reporterPage([subLead, subOther, parent]))]);
     const sc2 = ok(await t.call('search_pis', { pi_profile_id: 6 }), searchPIsOutput);
@@ -1051,12 +1055,22 @@ describe('get_publications', () => {
     });
     ok(await t.call('get_publications', { criteria: { core_project_nums: ['R01GM123456'] } }), getPublicationsOutput);
     expect(t.fake.byPath(ESUMMARY_PATH)[0].body).toMatchObject({ api_key: 'secret-key', email: 'ops@example.org' });
+    expect(t.fake.unmatched).toEqual([]);
     await t.close();
 
     await setup([routes.publications(fixtureReply('publications-R01GM123456'))], { env: { NCBI_ENRICHMENT_ENABLED: 'false' } });
     const sc = ok(await t.call('get_publications', { criteria: { core_project_nums: ['R01GM123456'] } }), getPublicationsOutput);
     expect(t.fake.byPath(ESUMMARY_PATH)).toHaveLength(0);
     expect(sc.meta.enriched).toBe(false);
+  });
+
+  // BUG (src/tools/get-publications.js:11-17): the custom "PMIDs are numeric"
+  // message is swallowed by the zod union; clients only see
+  // "Invalid input at criteria.pmids[0]".
+  it.fails('BUG: a non-numeric PMID error message says what is wrong', async () => {
+    await setup([routes.publications(reporterPage([]))]);
+    inputError(await t.call('get_publications', { criteria: { pmids: ['PMC123'] } }), /PMIDs are numeric|numeric|integer|number/i);
+    expect(t.requests).toHaveLength(0);
   });
 
   it('an unrecognizable project number -> INVALID_PARAMS before any request', async () => {

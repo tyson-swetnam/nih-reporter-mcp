@@ -322,6 +322,14 @@ export async function createTestServer({ routes: routeList = [], env = {}, overr
   });
   const server = createServer(config, clients);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  // Record every server -> client message (the client consumes progress
+  // notifications internally, so they are not observable from the client).
+  const serverMessages = [];
+  const send = serverTransport.send.bind(serverTransport);
+  serverTransport.send = async (message, options) => {
+    serverMessages.push(structuredClone(message));
+    return send(message, options);
+  };
   const client = new Client({ name: 'protocol-test-client', version: '0.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   if (listTools) await client.listTools();
@@ -334,6 +342,9 @@ export async function createTestServer({ routes: routeList = [], env = {}, overr
     fake,
     requests: fake.requests,
     sleeps,
+    serverMessages,
+    /** Server -> client notifications with the given method. */
+    notifications: (method) => serverMessages.filter((m) => m.method === method && m.id === undefined),
     /** client.callTool shortcut */
     call: (name, args, options) => client.callTool({ name, arguments: args }, undefined, options),
     close: async () => {
