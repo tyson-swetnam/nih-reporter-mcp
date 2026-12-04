@@ -1,100 +1,133 @@
 /**
- * Get Publications Tool
- *
- * MCP tool for searching publications linked to NIH-funded research
+ * get_publications: publications linked to NIH-funded projects.
  */
-import { getPublicationsSchema } from '../schemas/tool-schemas.js';
-import { PublicationTransformer, MetaTransformer } from '../api/transformers.js';
+import * as z from 'zod';
+import { pagination, toolResult } from '../schemas/common.js';
+import { getPublicationsOutput } from '../schemas/outputs.js';
+import { LIMITS } from '../api/reporter-client.js';
+import { findPublications, toCoreProjectNum } from '../api/publications.js';
+import { NIHReporterError, ErrorCodes, toolErrorResult } from '../utils/errors.js';
 
-export class GetPublicationsTool {
-  constructor(apiClient, cache = null) {
-    this.apiClient = apiClient;
-    this.cache = cache;
-  }
+const pmid = z.union([
+  z.number().int().positive(),
+  z
+    .string()
+    .trim()
+    .regex(/^\d{1,9}$/, 'PMIDs are numeric')
+    .transform(Number),
+]);
 
-  getSchema() {
-    return getPublicationsSchema;
-  }
+export const getPublicationsInput = z
+  .object({
+    criteria: z
+      .object({
+        core_project_nums: z
+          .array(z.string().trim().min(3).transform((s) => s.toUpperCase()))
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe('Core project numbers, e.g. "R01GM123456". Supports * wildcards ("R01GM1234*", "*GM123456").'),
+        project_nums: z
+          .array(z.string().trim().min(3))
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe('Full project numbers (e.g. "5R01GM123456-06"); converted to core project numbers'),
+        appl_ids: z
+          .array(z.number().int().positive())
+          .min(1)
+          .max(100)
+          .optional()
+          .describe('NIH application IDs; resolved to their core project numbers first'),
+        pmids: z.array(pmid).min(1).max(5000).optional().describe('PubMed IDs'),
+      })
+      .strict()
+      .refine((c) => c.core_project_nums || c.project_nums || c.appl_ids || c.pmids, {
+        message: 'Provide at least one of core_project_nums, project_nums, appl_ids or pmids',
+      })
+      .describe(
+        'Publication filters. Different filter types are combined with AND (e.g. pmids AND core_project_nums). ' +
+          'RePORTER cannot search publications by text, year or author: find projects with search_awards first.',
+      ),
+    pagination: pagination(LIMITS.PUBLICATION_MAX_RESULT_WINDOW, 25).optional(),
+    sort_order: z.enum(['desc', 'asc']).default('desc').describe('Order by PMID: "desc" (default) lists the most recent publications first'),
+    enrich: z.boolean().default(true).describe('Add title, journal, authors, date, DOI and PMCID from PubMed (default true)'),
+    include_citation_metrics: z
+      .boolean()
+      .default(false)
+      .describe('Add NIH iCite metrics: citation count, relative citation ratio (RCR), NIH percentile'),
+  })
+  .strict();
 
-  async execute(params) {
-    const { criteria, offset = 0, limit = 25 } = params;
+export function createGetPublicationsTool({ reporter, pubmed, icite }) {
+  return {
+    name: 'get_publications',
+    config: {
+      title: 'Get linked publications',
+      description:
+        'List PubMed publications that acknowledge NIH-funded projects, by core project number, full project number, ' +
+        'application ID or PMID. Results are enriched with PubMed metadata (title, journal, authors, date, DOI) and optionally ' +
+        'iCite citation metrics. Note: RePORTER cannot search publications by keyword, year or author.',
+      inputSchema: getPublicationsInput,
+      outputSchema: getPublicationsOutput,
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    handler: async (args, extra) => {
+      try {
+        const signal = extra?.signal;
+        const { offset = 0, limit = 25 } = args.pagination ?? {};
+        const crit = args.criteria;
+        const criteria = {};
+        const cores = new Set(crit.core_project_nums ?? []);
 
-    const cacheKey = this.cache ? `get_publications:${JSON.stringify(params)}` : null;
+        for (const num of crit.project_nums ?? []) {
+          const core = toCoreProjectNum(num);
+          if (!core) {
+            throw new NIHReporterError(
+              ErrorCodes.INVALID_PARAMS,
+              `"${num}" is not a recognizable NIH project number. Use core_project_nums for wildcards or non-standard numbers.`,
+              { project_num: num },
+            );
+          }
+          cores.add(core);
+        }
 
-    // Check cache
-    if (this.cache && cacheKey) {
-      const cached = this.cache.get(cacheKey);
-      if (cached) {
-        return {
-          content: [{ type: 'text', text: JSON.stringify(cached, null, 2) }],
-          isError: false,
-        };
-      }
-    }
+        if (crit.appl_ids) {
+          const resolved = await reporter.searchProjects(
+            {
+              criteria: { appl_ids: crit.appl_ids },
+              include_fields: ['ApplId', 'CoreProjectNum'],
+              offset: 0,
+              limit: Math.min(500, crit.appl_ids.length),
+            },
+            { signal },
+          );
+          const found = resolved.results.filter((r) => r.core_project_num);
+          if (!found.length) {
+            throw new NIHReporterError(ErrorCodes.NOT_FOUND, 'None of the appl_ids match an NIH RePORTER project', { appl_ids: crit.appl_ids });
+          }
+          for (const r of found) cores.add(r.core_project_num);
+        }
 
-    try {
-      // Build search parameters
-      const searchParams = {
-        criteria: {},
-        offset,
-        limit,
-      };
+        if (cores.size) criteria.core_project_nums = [...cores];
+        if (crit.pmids) criteria.pmids = [...new Set(crit.pmids)];
 
-      // Map criteria to NIH API format
-      if (criteria.project_nums?.length) {
-        searchParams.criteria.core_project_nums = criteria.project_nums;
-      }
-
-      if (criteria.pmids?.length) {
-        searchParams.criteria.pmids = criteria.pmids.map(String);
-      }
-
-      if (criteria.text_search) {
-        searchParams.criteria.search_text = criteria.text_search;
-      }
-
-      if (criteria.pub_years?.length) {
-        searchParams.criteria.pub_years = criteria.pub_years;
-      }
-
-      // Execute search
-      const response = await this.apiClient.searchPublications(searchParams);
-
-      // Transform response
-      const result = {
-        meta: MetaTransformer.transform(response.meta, offset, limit),
-        publications: PublicationTransformer.transformList(response.results || []),
-      };
-
-      // Cache the result
-      if (this.cache && cacheKey) {
-        this.cache.set(cacheKey, result);
-      }
-
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-        isError: false,
-      };
-    } catch (error) {
-      return {
-        content: [
+        const { meta, publications } = await findPublications(
+          { reporter, pubmed, icite },
           {
-            type: 'text',
-            text: JSON.stringify(
-              {
-                error: {
-                  code: error.code || 'PUBLICATION_ERROR',
-                  message: error.message,
-                  details: error.details,
-                },
-              },
-              null,
-              2
-            ),
+            criteria,
+            offset,
+            limit,
+            sortOrder: args.sort_order,
+            enrich: args.enrich,
+            citationMetrics: args.include_citation_metrics,
+            signal,
           },
-        ],
-        isError: true,
-      };
-    }
-  }
+        );
+        return toolResult({ meta, request: criteria, publications });
+      } catch (error) {
+        return toolErrorResult(error);
+      }
+    },
+  };
 }

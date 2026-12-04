@@ -1,198 +1,187 @@
 /**
- * Data Transformers
+ * Transform raw NIH RePORTER records into compact, model-friendly objects.
  *
- * Transform NIH API responses into clean, user-friendly formats for MCP
+ * Field names here are verified against live API responses (see
+ * tests/fixtures). Missing values are normalized to `null` so consumers can
+ * rely on a stable shape.
  */
 
-/**
- * Transform NIH project data to standardized format
- */
-export class ProjectTransformer {
-  static transform(rawProject) {
-    if (!rawProject) return null;
+const nil = (v) => (v === undefined || v === '' ? null : v);
 
-    return {
-      // Core identifiers
-      project_number: rawProject.project_num,
-      application_id: rawProject.appl_id,
-      core_project_num: rawProject.core_project_num,
+/** Collapse runs of whitespace ("JANE ELLEN  SMITH" -> "JANE ELLEN SMITH"). */
+export const squish = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() || null : nil(v));
 
-      // Project details
-      title: rawProject.project_title,
-      abstract: rawProject.abstract_text,
-      public_health_relevance: rawProject.phr_text,
+/** "2021-02-04T00:00:00" -> "2021-02-04" */
+export function toDate(value) {
+  if (!value || typeof value !== 'string') return null;
+  const match = value.match(/^\d{4}-\d{2}-\d{2}/);
+  return match ? match[0] : null;
+}
 
-      // Principal investigators
-      principal_investigators:
-        rawProject.principal_investigators?.map((pi) => ({
-          name: `${pi.first_name || ''} ${pi.last_name || ''}`.trim(),
-          first_name: pi.first_name,
-          last_name: pi.last_name,
-          email: pi.email,
-          is_contact: pi.is_contact_pi,
-          profile_id: pi.profile_id,
-        })) || [],
+/** "<Brain><Aging>" -> ["Brain", "Aging"] */
+export function parseAngleTerms(value) {
+  if (!value || typeof value !== 'string') return [];
+  return [...value.matchAll(/<([^<>]+)>/g)].map((m) => m[1].trim()).filter(Boolean);
+}
 
-      // Organization
-      organization: rawProject.organization
-        ? {
-            name: rawProject.organization.org_name,
-            city: rawProject.organization.org_city,
-            state: rawProject.organization.org_state,
-            state_code: rawProject.organization.org_state_code,
-            country: rawProject.organization.org_country,
-            zip: rawProject.organization.org_zipcode,
-            duns: rawProject.organization.org_duns,
-            uei: rawProject.organization.org_uei,
-            fips: rawProject.organization.org_fips,
-          }
-        : null,
+/** "a;b; c" -> ["a","b","c"] */
+export function parseDelimited(value, delimiter = ';') {
+  if (!value || typeof value !== 'string') return [];
+  return value
+    .split(delimiter)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
-      // Funding information
-      funding: {
-        fiscal_year: rawProject.fiscal_year,
-        award_amount: rawProject.award_amount,
-        total_cost: rawProject.total_cost,
-        direct_cost: rawProject.direct_cost_amt,
-        indirect_cost: rawProject.indirect_cost_amt,
-      },
+function transformPI(pi) {
+  const name = pi.full_name || [pi.first_name, pi.middle_name, pi.last_name].filter(Boolean).join(' ');
+  return {
+    name: squish(name),
+    first_name: nil(pi.first_name),
+    middle_name: nil(pi.middle_name),
+    last_name: nil(pi.last_name),
+    profile_id: nil(pi.profile_id),
+    is_contact_pi: Boolean(pi.is_contact_pi),
+    title: nil(pi.title),
+  };
+}
 
-      // Award details
-      award: {
-        type: rawProject.activity_code,
-        activity_code: rawProject.activity_code,
-        notice_date: rawProject.award_notice_date,
-        agency: rawProject.agency_code,
-        agency_ic_admin: rawProject.agency_ic_admin,
-        agency_ic_fundings: rawProject.agency_ic_fundings,
-        ic_code: rawProject.ic_code,
-        funding_mechanism: rawProject.funding_mechanism,
-        subproject_id: rawProject.subproject_id,
-      },
-
-      // Dates
-      dates: {
-        start: rawProject.project_start_date,
-        end: rawProject.project_end_date,
-        budget_start: rawProject.budget_start_date,
-        budget_end: rawProject.budget_end_date,
-      },
-
-      // Terms and keywords
-      terms: rawProject.project_terms || [],
-
-      // Additional metadata
-      metadata: {
-        serial_number: rawProject.serial_number,
-        full_foa: rawProject.full_foa,
-        is_active: rawProject.is_active,
-        suffix_code: rawProject.suffix_code,
-        support_year: rawProject.support_year,
-        full_study_section: rawProject.full_study_section,
-        study_section: rawProject.study_section,
-        study_section_name: rawProject.study_section_name,
-        arra_funded: rawProject.arra_funded,
-        covid_response: rawProject.covid_response,
-      },
-    };
-  }
-
-  static transformList(rawProjects) {
-    if (!Array.isArray(rawProjects)) return [];
-    return rawProjects.map((project) => this.transform(project)).filter(Boolean);
-  }
+function transformOrganization(org, orgType) {
+  if (!org) return null;
+  return {
+    name: nil(org.org_name),
+    city: nil(org.org_city),
+    state: nil(org.org_state),
+    country: nil(org.org_country),
+    zipcode: nil(org.org_zipcode),
+    department_type: nil(org.dept_type),
+    organization_type: nil(orgType?.name),
+    uei: nil(org.primary_uei),
+    duns: nil(org.primary_duns),
+    ipf_code: nil(org.org_ipf_code),
+  };
 }
 
 /**
- * Transform NIH publication data to standardized format
+ * Compact project summary: everything needed to identify, rank and cite a
+ * project, without long free-text fields.
+ *
+ * @param {object} raw - Raw RePORTER project record
  */
-export class PublicationTransformer {
-  static transform(rawPublication) {
-    if (!rawPublication) return null;
-
-    return {
-      pmid: rawPublication.pmid,
-      pmc_id: rawPublication.pmc_id,
-      title: rawPublication.pub_title,
-      authors: rawPublication.author_list,
-      author_list: rawPublication.author_list,
-      journal: rawPublication.journal_title,
-      journal_title: rawPublication.journal_title,
-      journal_volume: rawPublication.journal_volume,
-      journal_issue: rawPublication.journal_issue,
-      pages: rawPublication.page_number,
-      publication_year: rawPublication.pub_year,
-      publication_date: rawPublication.pub_date,
-      citation: rawPublication.citation,
-      abstract: rawPublication.abstract,
-      doi: rawPublication.doi,
-      issn: rawPublication.issn,
-      is_research_article: rawPublication.is_research_article,
-      is_clinical: rawPublication.is_clinical,
-      linked_projects: rawPublication.applIds || [],
-      coreproject: rawPublication.coreproject || [],
-    };
-  }
-
-  static transformList(rawPublications) {
-    if (!Array.isArray(rawPublications)) return [];
-    return rawPublications.map((pub) => this.transform(pub)).filter(Boolean);
-  }
+export function toProjectSummary(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const pis = (raw.principal_investigators || []).map(transformPI);
+  const contact = pis.find((p) => p.is_contact_pi) || pis[0];
+  return {
+    appl_id: nil(raw.appl_id),
+    project_num: nil(raw.project_num),
+    core_project_num: nil(raw.core_project_num),
+    subproject_id: nil(raw.subproject_id),
+    title: nil(raw.project_title),
+    fiscal_year: nil(raw.fiscal_year),
+    award_amount: raw.award_amount ?? null,
+    activity_code: nil(raw.activity_code),
+    agency_ic_admin: nil(raw.agency_ic_admin?.abbreviation),
+    contact_pi: squish(contact?.name ?? raw.contact_pi_name),
+    pi_names: pis.map((p) => p.name).filter(Boolean),
+    organization: nil(raw.organization?.org_name),
+    org_city: nil(raw.organization?.org_city),
+    org_state: nil(raw.organization?.org_state),
+    org_country: nil(raw.organization?.org_country),
+    project_start_date: toDate(raw.project_start_date),
+    project_end_date: toDate(raw.project_end_date),
+    is_active: raw.is_active ?? null,
+    reporter_url: nil(raw.project_detail_url),
+  };
 }
 
 /**
- * Transform search metadata
+ * Full project detail including abstract, PIs, program officers, costs,
+ * terms and spending categories.
+ *
+ * @param {object} raw - Raw RePORTER project record
  */
-export class MetaTransformer {
-  static transform(rawMeta, offset, limit) {
-    return {
-      total: rawMeta?.total || 0,
-      offset: offset || 0,
-      limit: limit || 25,
-      has_more: (rawMeta?.total || 0) > (offset || 0) + (limit || 25),
-      returned_count: rawMeta?.count || 0,
-    };
-  }
+export function toProjectDetail(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const split = raw.project_num_split || {};
+  const study = raw.full_study_section || null;
+  return {
+    ...toProjectSummary(raw),
+    abstract: nil(raw.abstract_text),
+    public_health_relevance: nil(raw.phr_text),
+    principal_investigators: (raw.principal_investigators || []).map(transformPI),
+    program_officers: (raw.program_officers || []).map((po) => ({
+      name: squish(po.full_name || [po.first_name, po.middle_name, po.last_name].filter(Boolean).join(' ')),
+      first_name: nil(po.first_name),
+      last_name: nil(po.last_name),
+    })),
+    organization_detail: transformOrganization(raw.organization, raw.organization_type),
+    funding: {
+      award_amount: raw.award_amount ?? null,
+      direct_cost: raw.direct_cost_amt ?? null,
+      indirect_cost: raw.indirect_cost_amt ?? null,
+      funding_mechanism: nil(raw.funding_mechanism),
+      mechanism_code: nil(raw.mechanism_code_dc),
+      cfda_code: nil(raw.cfda_code),
+      arra_funded: raw.arra_funded === 'Y' ? true : raw.arra_funded === 'N' ? false : null,
+      covid_response: Array.isArray(raw.covid_response) ? raw.covid_response : raw.covid_response ? [raw.covid_response] : [],
+      ic_fundings: (raw.agency_ic_fundings || []).map((f) => ({
+        fiscal_year: nil(f.fy),
+        ic: nil(f.abbreviation),
+        ic_name: nil(f.name),
+        total_cost: f.total_cost ?? null,
+        direct_cost: f.direct_cost_ic ?? null,
+        indirect_cost: f.indirect_cost_ic ?? null,
+      })),
+    },
+    agency: {
+      code: nil(raw.agency_code),
+      admin_ic: nil(raw.agency_ic_admin?.abbreviation),
+      admin_ic_name: nil(raw.agency_ic_admin?.name),
+    },
+    award: {
+      application_type: nil(split.appl_type_code ?? raw.award_type),
+      activity_code: nil(raw.activity_code),
+      ic_code: nil(split.ic_code),
+      serial_num: nil(split.serial_num),
+      support_year: nil(split.support_year),
+      suffix: nil(split.suffix_code),
+      opportunity_number: nil(raw.opportunity_number),
+      award_notice_date: toDate(raw.award_notice_date),
+      budget_start: toDate(raw.budget_start),
+      budget_end: toDate(raw.budget_end),
+      is_new: raw.is_new ?? null,
+      multiyear_award: raw.multiyear_award_flag === 'Y' ? true : raw.multiyear_award_flag === 'N' ? false : null,
+    },
+    study_section: study
+      ? { code: nil(study.srg_code), name: nil(study.name) }
+      : null,
+    congressional_district: nil(raw.cong_dist),
+    geo: raw.geo_lat_lon ? { lat: raw.geo_lat_lon.lat ?? null, lon: raw.geo_lat_lon.lon ?? null } : null,
+    terms: parseAngleTerms(raw.terms),
+    preferred_terms: parseDelimited(raw.pref_terms, ';'),
+    spending_categories: parseDelimited(raw.spending_categories_desc, ';'),
+    spending_category_ids: Array.isArray(raw.spending_categories) ? raw.spending_categories : [],
+    date_added: toDate(raw.date_added),
+  };
 }
 
 /**
- * Group projects by principal investigator
+ * Build pagination metadata from the RePORTER `meta` block.
  */
-export class PIGrouper {
-  static groupByPI(projects, piNameFilter = null) {
-    const piMap = new Map();
-
-    for (const project of projects) {
-      const pis = project.principal_investigators || [];
-
-      for (const pi of pis) {
-        const piKey = `${pi.last_name}, ${pi.first_name}`;
-
-        // Apply filter if provided
-        if (piNameFilter && !piKey.toLowerCase().includes(piNameFilter.toLowerCase())) {
-          continue;
-        }
-
-        if (!piMap.has(piKey)) {
-          piMap.set(piKey, {
-            name: piKey,
-            first_name: pi.first_name,
-            last_name: pi.last_name,
-            email: pi.email,
-            profile_id: pi.profile_id,
-            projects: [],
-            total_funding: 0,
-            project_count: 0,
-          });
-        }
-
-        const piData = piMap.get(piKey);
-        piData.projects.push(project);
-        piData.total_funding += project.funding?.award_amount || 0;
-        piData.project_count++;
-      }
-    }
-
-    return Array.from(piMap.values());
-  }
+export function toPageMeta(meta, { offset, limit, returned, maxWindow }) {
+  const total = Number.isFinite(meta?.total) ? meta.total : 0;
+  const nextOffset = offset + returned;
+  const hasMore = nextOffset < total;
+  return {
+    total,
+    offset,
+    limit,
+    returned,
+    has_more: hasMore,
+    next_offset: hasMore && nextOffset < maxWindow ? nextOffset : null,
+    ...(total > maxWindow
+      ? { note: `Only the first ${maxWindow.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} matches can be paged; narrow the criteria to see the rest.` }
+      : {}),
+  };
 }

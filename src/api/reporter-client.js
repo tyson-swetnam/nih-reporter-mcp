@@ -1,0 +1,109 @@
+/**
+ * NIH RePORTER API v2 client.
+ *
+ * Only two endpoints exist: POST /v2/projects/search and
+ * POST /v2/publications/search. There is no GET-by-id endpoint, so project
+ * lookups are searches on `project_nums` / `appl_ids`.
+ */
+import { HttpClient } from './http.js';
+import { TokenBucket } from '../utils/rate-limiter.js';
+import { ResponseCache } from '../utils/cache.js';
+import { NIHReporterError, ErrorCodes } from '../utils/errors.js';
+
+export const LIMITS = Object.freeze({
+  MAX_LIMIT: 500,
+  // offset + limit must stay within the first 15,000 records of a result set.
+  PROJECT_MAX_RESULT_WINDOW: 15_000,
+  PUBLICATION_MAX_RESULT_WINDOW: 10_000,
+});
+
+export class ReporterClient {
+  /**
+   * @param {object} [options]
+   * @param {string} [options.baseURL]
+   * @param {number} [options.timeoutMs]
+   * @param {number} [options.maxRetries]
+   * @param {number} [options.requestsPerSecond]
+   * @param {number} [options.burstCapacity]
+   * @param {ResponseCache} [options.cache]
+   * @param {typeof fetch} [options.fetch]
+   * @param {(ms:number)=>Promise<void>} [options.sleep]
+   * @param {{acquire: () => Promise<void>}} [options.rateLimiter]
+   */
+  constructor({
+    baseURL = 'https://api.reporter.nih.gov',
+    timeoutMs = 30_000,
+    maxRetries = 3,
+    requestsPerSecond = 1,
+    burstCapacity = 1,
+    cache = new ResponseCache({ enabled: false }),
+    fetch,
+    sleep,
+    rateLimiter,
+  } = {}) {
+    this.baseURL = baseURL.replace(/\/+$/, '');
+    this.cache = cache;
+    this.rateLimiter = rateLimiter || new TokenBucket(burstCapacity, requestsPerSecond);
+    this.http = new HttpClient({
+      service: 'NIH RePORTER API',
+      timeoutMs,
+      maxRetries,
+      rateLimiter: this.rateLimiter,
+      fetch,
+      sleep,
+    });
+  }
+
+  /**
+   * POST /v2/projects/search
+   * @param {object} body - Full request body ({criteria, offset, limit, sort_field, ...})
+   * @param {{signal?: AbortSignal}} [options]
+   */
+  searchProjects(body, options = {}) {
+    checkWindow(body, LIMITS.PROJECT_MAX_RESULT_WINDOW, 'project');
+    return this.post('/v2/projects/search', body, options);
+  }
+
+  /**
+   * POST /v2/publications/search
+   * @param {object} body - Full request body ({criteria, offset, limit, sort_field, ...})
+   * @param {{signal?: AbortSignal}} [options]
+   */
+  searchPublications(body, options = {}) {
+    checkWindow(body, LIMITS.PUBLICATION_MAX_RESULT_WINDOW, 'publication');
+    return this.post('/v2/publications/search', body, options);
+  }
+
+  async post(path, body, { signal } = {}) {
+    const key = ResponseCache.key(path, body);
+    return this.cache.wrap(key, async () => {
+      const data = await this.http.request(`${this.baseURL}${path}`, { json: body, signal });
+      if (!data || typeof data !== 'object' || !Array.isArray(data.results)) {
+        throw new NIHReporterError(ErrorCodes.API_ERROR, 'NIH RePORTER API returned an unexpected response shape', {
+          path,
+          received: typeof data === 'string' ? data.slice(0, 500) : typeof data,
+        });
+      }
+      return data;
+    });
+  }
+}
+
+function checkWindow(body, maxWindow, kind) {
+  const offset = body.offset ?? 0;
+  const limit = body.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > LIMITS.MAX_LIMIT) {
+    throw new NIHReporterError(ErrorCodes.INVALID_PARAMS, `limit must be an integer between 1 and ${LIMITS.MAX_LIMIT}`, { limit });
+  }
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new NIHReporterError(ErrorCodes.INVALID_PARAMS, 'offset must be a non-negative integer', { offset });
+  }
+  if (offset + limit > maxWindow) {
+    throw new NIHReporterError(
+      ErrorCodes.INVALID_PARAMS,
+      `NIH RePORTER only pages through the first ${maxWindow.toLocaleString('en-US')} ${kind} records of a query ` +
+        `(offset + limit = ${offset + limit}). Narrow the search criteria instead of paging further.`,
+      { offset, limit, maxResultWindow: maxWindow },
+    );
+  }
+}

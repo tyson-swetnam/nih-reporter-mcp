@@ -1,125 +1,82 @@
 /**
- * Cache Manager
- *
- * LRU cache implementation for storing API responses
+ * Small LRU + TTL response cache.
  */
 import { LRUCache } from 'lru-cache';
 
-export class CacheManager {
-  constructor(options = {}) {
-    const maxSize = options.maxSize || parseInt(process.env.CACHE_MAX_SIZE || '1000', 10);
-    const ttl = options.ttl || parseInt(process.env.CACHE_TTL || '3600000', 10);
-    const enabled = options.enabled !== undefined ? options.enabled : process.env.CACHE_ENABLED !== 'false';
-
-    this.enabled = enabled;
-
-    if (this.enabled) {
-      this.cache = new LRUCache({
-        max: maxSize,
-        ttl: ttl,
-        updateAgeOnGet: true,
-        updateAgeOnHas: false,
-      });
-
-      this.stats = {
-        hits: 0,
-        misses: 0,
-        sets: 0,
-      };
-    }
+export class ResponseCache {
+  /**
+   * @param {object} [options]
+   * @param {boolean} [options.enabled=true]
+   * @param {number} [options.ttlMs=3600000]
+   * @param {number} [options.maxEntries=500]
+   */
+  constructor({ enabled = true, ttlMs = 3_600_000, maxEntries = 500 } = {}) {
+    this.enabled = Boolean(enabled) && ttlMs > 0 && maxEntries > 0;
+    this.stats = { hits: 0, misses: 0, sets: 0 };
+    this.lru = this.enabled ? new LRUCache({ max: maxEntries, ttl: ttlMs }) : null;
   }
 
   /**
-   * Get value from cache
-   *
-   * @param {string} key - Cache key
-   * @returns {any} Cached value or undefined
+   * Deterministic cache key: object keys are sorted so logically identical
+   * requests share an entry regardless of property order.
    */
+  static key(namespace, value) {
+    return `${namespace}:${stableStringify(value)}`;
+  }
+
   get(key) {
     if (!this.enabled) return undefined;
-
-    const value = this.cache.get(key);
-    if (value !== undefined) {
-      this.stats.hits++;
-      return value;
+    const value = this.lru.get(key);
+    if (value === undefined) {
+      this.stats.misses += 1;
+      return undefined;
     }
-    this.stats.misses++;
-    return undefined;
+    this.stats.hits += 1;
+    return structuredClone(value);
   }
 
-  /**
-   * Set value in cache
-   *
-   * @param {string} key - Cache key
-   * @param {any} value - Value to cache
-   * @param {number} ttl - Optional TTL override
-   */
-  set(key, value, ttl) {
+  set(key, value) {
     if (!this.enabled) return;
-
-    this.stats.sets++;
-    if (ttl) {
-      this.cache.set(key, value, { ttl });
-    } else {
-      this.cache.set(key, value);
-    }
+    this.stats.sets += 1;
+    this.lru.set(key, structuredClone(value));
   }
 
   /**
-   * Check if key exists in cache
-   *
-   * @param {string} key - Cache key
-   * @returns {boolean}
+   * Return a cached value or compute, cache and return it.
+   * @template T
+   * @param {string} key
+   * @param {() => Promise<T>} compute
+   * @returns {Promise<T>}
    */
-  has(key) {
-    if (!this.enabled) return false;
-    return this.cache.has(key);
+  async wrap(key, compute) {
+    const cached = this.get(key);
+    if (cached !== undefined) return cached;
+    const value = await compute();
+    this.set(key, value);
+    return value;
   }
 
-  /**
-   * Delete key from cache
-   *
-   * @param {string} key - Cache key
-   * @returns {boolean} True if key was deleted
-   */
-  delete(key) {
-    if (!this.enabled) return false;
-    return this.cache.delete(key);
-  }
-
-  /**
-   * Clear all cache entries
-   */
   clear() {
-    if (!this.enabled) return;
-    this.cache.clear();
+    this.lru?.clear();
     this.stats = { hits: 0, misses: 0, sets: 0 };
   }
 
-  /**
-   * Get cache statistics
-   *
-   * @returns {Object} Stats object with hits, misses, sets, size, and hit rate
-   */
   getStats() {
-    if (!this.enabled) {
-      return {
-        enabled: false,
-        hits: 0,
-        misses: 0,
-        sets: 0,
-        size: 0,
-        hitRate: 0,
-      };
-    }
-
+    const lookups = this.stats.hits + this.stats.misses;
     return {
-      enabled: true,
-      hits: this.stats.hits,
-      misses: this.stats.misses,
-      sets: this.stats.sets,
-      size: this.cache.size,
-      hitRate: this.stats.hits / (this.stats.hits + this.stats.misses) || 0,
+      enabled: this.enabled,
+      ...this.stats,
+      size: this.lru?.size ?? 0,
+      hitRate: lookups ? this.stats.hits / lookups : 0,
     };
   }
+}
+
+export function stableStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
 }
