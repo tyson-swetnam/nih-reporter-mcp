@@ -1,3 +1,16 @@
+---
+type: Archived Document
+title: "✅ Phase 1 Implementation - COMPLETE"
+description: "Archived completion report for 1.x phase 1 parameters; it describes 1.x behavior that no longer matches the current server."
+tags: [archive, v1]
+status: deprecated
+superseded_by: /tools/project-criteria.md
+sources:
+  - id: v1-tree
+    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/tree/07b9fbba06b440c1e48c13739960bf58bd6b31bc
+    title: "Last 1.x source tree (commit 07b9fbb)"
+---
+
 # ✅ Phase 1 Implementation - COMPLETE
 
 ## 🎉 Achievement Summary
@@ -239,7 +252,7 @@ See [AUDIT_REPORT.md](AUDIT_REPORT.md) for complete roadmap.
 
 ## 📚 Documentation
 
-- **[PHASE1_ENHANCEMENTS.md](docs/PHASE1_ENHANCEMENTS.md)** - User guide with examples
+- **[PHASE1_ENHANCEMENTS.md](PHASE1_ENHANCEMENTS.md)** - User guide with examples
 - **[AUDIT_REPORT.md](AUDIT_REPORT.md)** - Complete API coverage audit
 - **[AUDIT_SUMMARY.md](AUDIT_SUMMARY.md)** - Executive summary
 

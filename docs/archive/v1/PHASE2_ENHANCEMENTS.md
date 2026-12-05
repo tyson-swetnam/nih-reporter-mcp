@@ -1,3 +1,16 @@
+---
+type: Archived Document
+title: "Phase 2 Enhancements - NEW Advanced Search Capabilities"
+description: "Archived 1.x phase 2 search additions; it describes 1.x behavior that no longer matches the current server."
+tags: [archive, v1]
+status: deprecated
+superseded_by: /tools/project-criteria.md
+sources:
+  - id: v1-tree
+    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/tree/07b9fbba06b440c1e48c13739960bf58bd6b31bc
+    title: "Last 1.x source tree (commit 07b9fbb)"
+---
+
 # Phase 2 Enhancements - NEW Advanced Search Capabilities
 
 ## 🎉 Enhanced Search Parameters Added
@@ -470,7 +483,7 @@ All Phase 1 queries continue to work. Phase 2 adds optional refinements:
 - `opportunity_numbers` - FOA number search
 - Boolean administrative filters
 
-See [AUDIT_REPORT.md](../AUDIT_REPORT.md) for complete details.
+See [AUDIT_REPORT.md](AUDIT_REPORT.md) for complete details.
 
 ## 🎯 Impact Summary
 
