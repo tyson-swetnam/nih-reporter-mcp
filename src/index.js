@@ -1,62 +1,97 @@
 #!/usr/bin/env node
-
 /**
- * NIH RePORTER MCP Server Entry Point
+ * NIH RePORTER MCP server entry point.
  *
- * Initializes and starts the MCP server with all tools
+ *   nih-reporter-mcp            # stdio transport (default; for Claude Desktop/Code etc.)
+ *   nih-reporter-mcp --http     # Streamable HTTP (stateful sessions) on MCP_HTTP_HOST:MCP_HTTP_PORT/mcp
+ *
+ * IMPORTANT: In stdio mode stdout carries the JSON-RPC stream. Never write to
+ * stdout here; all diagnostics go to stderr.
  */
-import 'dotenv/config';
-import { NIHReporterServer } from './server.js';
-import { CacheManager } from './utils/cache.js';
-import { SearchAwardsTool } from './tools/search-awards.js';
-import { GetProjectTool } from './tools/get-project.js';
-import { SearchPIsTool } from './tools/search-pis.js';
-import { GetPublicationsTool } from './tools/get-publications.js';
+import { existsSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { loadConfig } from './config.js';
+import { createClients, createServer } from './server.js';
 
-async function main() {
-  try {
-    // Create cache manager
-    const cache = new CacheManager({
-      maxSize: process.env.CACHE_MAX_SIZE ? parseInt(process.env.CACHE_MAX_SIZE, 10) : undefined,
-      ttl: process.env.CACHE_TTL ? parseInt(process.env.CACHE_TTL, 10) : undefined,
-      enabled: process.env.CACHE_ENABLED ? process.env.CACHE_ENABLED !== 'false' : undefined,
-    });
-
-    // Create server instance
-    const server = new NIHReporterServer({
-      name: process.env.MCP_SERVER_NAME,
-      version: process.env.MCP_SERVER_VERSION,
-      api: {
-        baseURL: process.env.NIH_API_BASE_URL,
-        timeout: process.env.NIH_API_TIMEOUT ? parseInt(process.env.NIH_API_TIMEOUT, 10) : undefined,
-        requestsPerSecond: process.env.RATE_LIMIT_REQUESTS_PER_SECOND ? parseFloat(process.env.RATE_LIMIT_REQUESTS_PER_SECOND) : undefined,
-        burstCapacity: process.env.RATE_LIMIT_BURST_CAPACITY ? parseInt(process.env.RATE_LIMIT_BURST_CAPACITY, 10) : undefined,
-      },
-    });
-
-    // Register all tools
-    server.registerTool('search_awards', new SearchAwardsTool(server.apiClient, cache));
-    server.registerTool('get_project', new GetProjectTool(server.apiClient, cache));
-    server.registerTool('search_pis', new SearchPIsTool(server.apiClient, cache));
-    server.registerTool('get_publications', new GetPublicationsTool(server.apiClient, cache));
-
-    // Start the server
-    await server.start();
-  } catch (error) {
-    console.error('Fatal error starting NIH RePORTER MCP Server:', error);
-    process.exit(1);
+function loadDotEnv() {
+  const path = process.env.DOTENV_PATH || '.env';
+  if (existsSync(path)) {
+    try {
+      process.loadEnvFile(path);
+    } catch (error) {
+      console.error(`Warning: could not load ${path}: ${error.message}`);
+    }
   }
 }
 
-// Handle graceful shutdown
-process.on('SIGINT', () => {
-  console.error('Received SIGINT, shutting down gracefully...');
-  process.exit(0);
-});
+async function startStdio(config, clients) {
+  const server = createServer(config, clients);
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  console.error(`${config.server.name} v${config.server.version} running on stdio`);
+  const shutdown = async () => {
+    await server.close().catch(() => {});
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
 
-process.on('SIGTERM', () => {
-  console.error('Received SIGTERM, shutting down gracefully...');
-  process.exit(0);
-});
+async function startHttp(config, clients, { port, host }) {
+  const { createHttpApp } = await import('./http-app.js');
+  const { app, sweep, closeAll } = createHttpApp(config, clients, { port, host });
 
-main();
+  const listener = await new Promise((resolve, reject) => {
+    const server = app.listen(port, host, (error) => (error ? reject(error) : resolve(server)));
+    server.on('error', reject);
+  });
+  // Periodically close idle sessions.
+  const timer = setInterval(() => sweep().catch(() => {}), Math.min(60_000, config.http.sessionTtlMs));
+  timer.unref();
+  console.error(`${config.server.name} v${config.server.version} listening on http://${host}:${port}/mcp`);
+
+  const shutdown = async () => {
+    clearInterval(timer);
+    await closeAll();
+    listener.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      http: { type: 'boolean', default: false },
+      port: { type: 'string' },
+      host: { type: 'string' },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+    allowPositionals: false,
+  });
+
+  if (values.help) {
+    console.error('Usage: nih-reporter-mcp [--http] [--port 3000] [--host 127.0.0.1]');
+    return;
+  }
+
+  loadDotEnv();
+  const config = loadConfig(process.env);
+  const clients = createClients(config);
+
+  if (values.http || process.env.MCP_TRANSPORT === 'http') {
+    await startHttp(config, clients, {
+      port: values.port ? Number(values.port) : config.http.port,
+      host: values.host || config.http.host,
+    });
+  } else {
+    await startStdio(config, clients);
+  }
+}
+
+main().catch((error) => {
+  console.error('Fatal error starting NIH RePORTER MCP server:', error);
+  process.exit(1);
+});

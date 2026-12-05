@@ -1,766 +1,142 @@
-# Contributing to NIH Reporter MCP Server
+# Contributing to the NIH RePORTER MCP Server
 
-Thank you for your interest in contributing to the NIH Reporter MCP Server! This document provides guidelines and instructions for contributing to the project.
+Thanks for your interest in improving this project. Bug reports, documentation fixes, tests and new features are all welcome.
 
-## Table of Contents
+## Code of conduct
 
-- [Code of Conduct](#code-of-conduct)
-- [Getting Started](#getting-started)
-- [Development Setup](#development-setup)
-- [Development Workflow](#development-workflow)
-- [Testing](#testing)
-- [Code Style](#code-style)
-- [Commit Conventions](#commit-conventions)
-- [Pull Request Process](#pull-request-process)
-- [Adding New Features](#adding-new-features)
-- [Documentation](#documentation)
-- [Reporting Issues](#reporting-issues)
+Be respectful, constructive and patient. Assume good intent, welcome newcomers, and keep feedback focused on the work.
 
----
+## Getting started
 
-## Code of Conduct
-
-This project adheres to a code of conduct that all contributors are expected to follow:
-
-- Be respectful and inclusive
-- Welcome newcomers and help them get started
-- Focus on constructive feedback
-- Respect differing viewpoints and experiences
-- Show empathy towards other community members
-
----
-
-## Getting Started
-
-### Prerequisites
-
-Before contributing, ensure you have:
-
-- **Node.js** 18.0.0 or higher
-- **npm** (comes with Node.js)
-- **Git** for version control
-- A **GitHub account**
-- Familiarity with JavaScript/Node.js
-- Understanding of MCP (Model Context Protocol) is helpful but not required
-
-### Finding Ways to Contribute
-
-- **Bug Reports**: Found a bug? Open an issue
-- **Feature Requests**: Have an idea? Propose it in an issue
-- **Documentation**: Help improve our docs
-- **Code**: Fix bugs or implement features
-- **Testing**: Add test coverage
-- **Examples**: Contribute usage examples
-
-Check the [issue tracker](https://github.com/yourusername/nih-reporter-mcp/issues) for:
-- Issues labeled `good first issue` - Great for newcomers
-- Issues labeled `help wanted` - Looking for contributors
-- Issues labeled `bug` - Known bugs that need fixing
-
----
-
-## Development Setup
-
-### 1. Fork and Clone
+**Prerequisites:** Node.js **22.13 or newer** (or 24+; `.nvmrc` pins 22), npm and Git. The server itself runs on Node 20.12+, but the dev tooling doesn't: Vitest 5 requires `^22.12 || ^24 || >=26` and ESLint 10 requires `^20.19 || ^22.13 || >=24`. Some familiarity with the [Model Context Protocol](https://modelcontextprotocol.io) helps but isn't required.
 
 ```bash
-# Fork the repository on GitHub, then clone your fork
-git clone https://github.com/YOUR_USERNAME/nih-reporter-mcp.git
+# Fork on GitHub, then:
+git clone https://github.com/<your-username>/nih-reporter-mcp.git
 cd nih-reporter-mcp
-
-# Add upstream remote
-git remote add upstream https://github.com/ORIGINAL_OWNER/nih-reporter-mcp.git
-```
-
-### 2. Install Dependencies
-
-```bash
+git remote add upstream https://github.com/tyson-swetnam/nih-reporter-mcp.git
 npm install
+cp .env.example .env   # optional; every setting has a default
+npm test               # should pass with no network access
+npm run inspect        # try the tools interactively in the MCP Inspector
 ```
 
-### 3. Set Up Environment
+Look for issues labeled `good first issue` or `help wanted` in the [issue tracker](https://github.com/tyson-swetnam/nih-reporter-mcp/issues).
 
-```bash
-# Copy the example environment file
-cp .env.example .env
-
-# Edit .env with your preferred settings
-nano .env
-```
-
-Recommended development settings:
-```bash
-NODE_ENV=development
-NIH_API_BASE_URL=https://api.reporter.nih.gov
-CACHE_ENABLED=false
-DEBUG=true
-RATE_LIMIT_ENABLED=false
-```
-
-### 4. Verify Setup
-
-```bash
-# Run tests to ensure everything works
-npm test
-
-# Start the server
-npm start
-```
-
----
-
-## Development Workflow
-
-### 1. Create a Branch
-
-Always work in a feature branch:
-
-```bash
-# Update your main branch
-git checkout main
-git pull upstream main
-
-# Create a new branch
-git checkout -b feature/your-feature-name
-# or
-git checkout -b fix/bug-description
-```
-
-Branch naming conventions:
-- `feature/` - New features
-- `fix/` - Bug fixes
-- `docs/` - Documentation updates
-- `test/` - Test additions/updates
-- `refactor/` - Code refactoring
-
-### 2. Make Changes
-
-- Write clean, maintainable code
-- Follow the existing code style
-- Add tests for new functionality
-- Update documentation as needed
-- Keep commits focused and atomic
-
-### 3. Test Your Changes
-
-```bash
-# Run all tests
-npm test
-
-# Run specific test file
-npm test -- src/tools/__tests__/search-awards.test.js
-
-# Run with coverage
-npm run test:coverage
-
-# Test the server manually
-npm start
-```
-
-### 4. Commit Your Changes
-
-Follow our commit message conventions (see below):
-
-```bash
-git add .
-git commit -m "$(cat <<'EOF'
-feat: Add support for new NIH API parameter
-
-Detailed changes:
-- Added funding_mechanism parameter to search_awards tool
-- Updated schema validation
-- Added tests for new parameter
-- Updated documentation
-
-Files modified:
-- src/tools/search-awards.js: Added parameter support
-- src/schemas/tool-schemas.js: Updated schema
-- tests/unit/search-awards.test.js: Added tests
-- docs/USAGE.md: Documented new parameter
-
-Rationale:
-Users requested ability to filter by funding mechanism type.
-
-Impact:
-No breaking changes. Backward compatible addition.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
-Co-Authored-By: Claude <noreply@anthropic.com>
-EOF
-)"
-```
-
-### 5. Push and Create Pull Request
-
-```bash
-# Push to your fork
-git push origin feature/your-feature-name
-
-# Create pull request on GitHub
-```
-
----
-
-## Testing
-
-### Test Structure
+## Project layout
 
 ```
+src/
+├── index.js        # CLI entry: .env loading, stdio / HTTP (--http) transports
+├── server.js       # createClients() + createServer(): registers tools, resources, prompts
+├── config.js       # every environment variable and its default
+├── resources.js    # nih-reporter://guide/search, nih-reporter://reference/codes
+├── prompts.js      # prompt templates
+├── api/            # http.js, reporter-client.js, pubmed-client.js, icite-client.js,
+│                   # publications.js, transformers.js
+├── schemas/        # common.js, criteria.js (project filters → RePORTER body), outputs.js
+├── tools/          # one file per tool
+└── utils/          # cache.js, rate-limiter.js, errors.js
 tests/
-├── unit/                   # Unit tests for individual modules
-│   ├── tools/             # Tool tests
-│   ├── api/               # API client tests
-│   └── utils/             # Utility tests
-└── integration/           # Integration tests
-    └── e2e.test.js        # End-to-end tests
+├── unit/           # pure functions and modules, mocked fetch
+├── protocol/       # full MCP client ↔ server over an in-memory transport
+├── e2e/            # the real server process over stdio and --http, against a local fake RePORTER server
+├── live/           # real API calls, only run with NIH_LIVE=1
+└── fixtures/       # responses captured from the live APIs
+docs/               # API_NOTES.md, TOOLS.md, research/, archive/v1/
 ```
 
-### Writing Tests
-
-Use Jest for testing:
-
-```javascript
-// Example: src/tools/__tests__/search-awards.test.js
-import { describe, expect, test, beforeEach } from '@jest/globals';
-import { SearchAwardsTool } from '../search-awards.js';
-
-describe('SearchAwardsTool', () => {
-  let tool;
-
-  beforeEach(() => {
-    tool = new SearchAwardsTool(mockApiClient, mockCache);
-  });
-
-  test('should return schema', () => {
-    const schema = tool.getSchema();
-    expect(schema.name).toBe('search_awards');
-    expect(schema.inputSchema).toBeDefined();
-  });
-
-  test('should search with basic criteria', async () => {
-    const params = {
-      criteria: {
-        fiscal_years: [2024]
-      }
-    };
-
-    const result = await tool.execute(params);
-    expect(result.isError).toBe(false);
-    expect(result.content[0].type).toBe('text');
-  });
-
-  test('should handle API errors gracefully', async () => {
-    mockApiClient.searchProjects.mockRejectedValue(
-      new Error('API Error')
-    );
-
-    const result = await tool.execute({});
-    expect(result.isError).toBe(true);
-  });
-});
-```
-
-### Running Tests
-
-```bash
-# Run all tests
-npm test
-
-# Watch mode (auto-rerun on changes)
-npm run test:watch
-
-# Coverage report
-npm run test:coverage
-
-# Unit tests only
-npm run test:unit
-
-# Integration tests only
-npm run test:integration
-```
-
-### Test Coverage Requirements
-
-- New features must include tests
-- Aim for 80%+ code coverage
-- Critical paths must have 100% coverage
-- Edge cases should be tested
-
----
-
-## Code Style
-
-### JavaScript Style Guide
-
-We follow Airbnb JavaScript Style Guide with some modifications:
-
-```javascript
-// Use ES6+ features
-import { something } from './module.js';
-
-// Use const/let, not var
-const immutableValue = 42;
-let mutableValue = 'hello';
-
-// Use async/await over promises
-async function fetchData() {
-  try {
-    const result = await apiClient.get('/endpoint');
-    return result;
-  } catch (error) {
-    console.error('Error:', error);
-    throw error;
-  }
-}
-
-// Use descriptive variable names
-const searchAwardsResult = await tool.execute(params);
-// Not: const r = await tool.execute(params);
-
-// Use JSDoc comments for functions
-/**
- * Search for NIH awards using specified criteria
- * @param {Object} params - Search parameters
- * @param {Object} params.criteria - Search criteria
- * @param {number[]} params.criteria.fiscal_years - Fiscal years to search
- * @returns {Promise<Object>} Search results with metadata
- */
-async function searchAwards(params) {
-  // implementation
-}
-```
-
-### File Organization
-
-```javascript
-// 1. Imports
-import { something } from 'external-package';
-import { localModule } from './local-module.js';
-
-// 2. Constants
-const DEFAULT_LIMIT = 25;
-const MAX_LIMIT = 500;
-
-// 3. Class or function definitions
-export class SearchAwardsTool {
-  // Class implementation
-}
-
-// 4. Helper functions (if any)
-function helperFunction() {
-  // implementation
-}
-```
-
-### Linting
-
-```bash
-# Check code style
-npm run lint
-
-# Auto-fix issues
-npm run lint -- --fix
-
-# Format code
-npm run format
-```
-
----
-
-## Commit Conventions
-
-### Commit Message Format
-
-We use a structured commit message format for better git history and automated changelog generation.
-
-```
-<type>: <brief summary>
-
-Detailed changes:
-- <specific change 1>
-- <specific change 2>
-
-Files modified:
-- path/to/file1: <what changed>
-- path/to/file2: <what changed>
-
-Rationale:
-<why these changes were made>
-
-Impact:
-<any breaking changes or new dependencies>
-
-Request context:
-<optional: summary of user request or issue number>
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
-Co-Authored-By: Claude <noreply@anthropic.com>
-```
-
-### Commit Types
-
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation changes
-- `test`: Adding or updating tests
-- `refactor`: Code refactoring (no functional changes)
-- `perf`: Performance improvements
-- `chore`: Maintenance tasks (dependencies, build, etc.)
-- `style`: Code style changes (formatting, etc.)
-- `ci`: CI/CD changes
-
-### Examples
-
-**Feature Addition**:
-```
-feat: Add support for publication year filtering
-
-Detailed changes:
-- Added pub_years parameter to get_publications tool
-- Updated schema validation
-- Added tests for year filtering
-
-Files modified:
-- src/tools/get-publications.js: Added year filter logic
-- src/schemas/tool-schemas.js: Updated schema
-
-Rationale:
-Users need to filter publications by specific years for analysis.
-
-Impact:
-No breaking changes. Backward compatible.
-```
-
-**Bug Fix**:
-```
-fix: Correct search_field values for text search
-
-Detailed changes:
-- Changed 'abstract' to 'abstracttext'
-- Changed 'phr' to 'phrtext'
-- Updated documentation
-
-Files modified:
-- src/schemas/tool-schemas.js: Fixed enum values
-- docs/USAGE.md: Updated examples
-- docs/API_REFERENCE.md: Corrected field names
-
-Rationale:
-Previous values didn't match NIH API specification, causing search failures.
-
-Impact:
-Breaking change for users using incorrect field values.
-```
-
-**Documentation**:
-```
-docs: Add comprehensive installation guide
-
-Detailed changes:
-- Created INSTALLATION.md with platform-specific instructions
-- Added troubleshooting section
-- Included MCP client configuration examples
-
-Files modified:
-- docs/INSTALLATION.md: New file
-- README.md: Added link to installation guide
-
-Rationale:
-Users needed clearer installation instructions for different platforms.
-
-Impact:
-Improves user onboarding experience.
-```
-
----
-
-## Pull Request Process
-
-### Before Submitting
-
-1. **Ensure all tests pass**: `npm test`
-2. **Update documentation**: If you changed functionality
-3. **Add examples**: If you added features
-4. **Check code style**: `npm run lint`
-5. **Rebase on latest main**: `git rebase upstream/main`
-
-### Pull Request Template
-
-When creating a PR, include:
-
-```markdown
-## Description
-Brief description of changes
-
-## Type of Change
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Documentation update
-- [ ] Refactoring
-- [ ] Performance improvement
+[CLAUDE.md](CLAUDE.md) has a deeper architecture walkthrough and the list of RePORTER API gotchas. Read the gotchas before you change anything in `src/schemas/` or `src/api/`.
+
+## Development workflow
+
+1. Create a branch from an up-to-date `main`: `git checkout -b fix/short-description`.
+2. Make focused changes. Keep each pull request about one thing.
+3. Add or update tests, then run `npm test` and `npm run lint`.
+4. Update the docs if behavior changed: `README.md`, `docs/TOOLS.md` and `CHANGELOG.md` (under an `Unreleased` heading).
+5. Commit (see [Commit messages](#commit-messages)), push to your fork, and open a pull request.
 
 ## Testing
-- [ ] All existing tests pass
-- [ ] Added new tests
-- [ ] Manually tested
 
-## Checklist
-- [ ] Code follows style guidelines
-- [ ] Documentation updated
-- [ ] No breaking changes (or clearly documented)
-- [ ] Commit messages follow conventions
+The tests use [Vitest](https://vitest.dev/).
 
-## Related Issues
-Fixes #123
-Relates to #456
-```
+| Command | What it runs |
+|---|---|
+| `npm test` | Unit, protocol and e2e tests. Network calls are mocked, so the run is fast and safe in CI. |
+| `npm run test:unit` | `tests/unit` only |
+| `npm run test:protocol` | `tests/protocol` and `tests/e2e` |
+| `npm run test:watch` | Watch mode |
+| `npm run test:coverage` | v8 coverage report. Thresholds: 85% lines, functions and statements; 75% branches. |
+| `npm run test:live` | `tests/live` against the real NIH RePORTER, PubMed and iCite APIs (`NIH_LIVE=1`). Runs serially at about 1 request per second. |
+| `npx vitest run tests/unit/criteria.test.js` | A single file |
 
-### Review Process
+Guidelines:
 
-1. **Automated checks**: CI/CD runs tests and linting
-2. **Code review**: Maintainer reviews code
-3. **Feedback**: Address any requested changes
-4. **Approval**: Once approved, PR can be merged
-5. **Merge**: Maintainer merges PR
+- **Inject a mocked `fetch`; never hit the network in `npm test`.** `createClients(config, { fetch, sleep, rateLimiter })` accepts a mocked `fetch`, a no-op `sleep` and a pass-through rate limiter. You can also pass whole `reporter`, `pubmed` or `icite` clients.
+- **Base mocks on the real response shapes** in `tests/fixtures/`. Many past bugs came from field names that the API never returns.
+- **Live tests are for verifying API behavior, not for routine runs.** NIH asks for at most 1 request per second, with large jobs on weekends or between 9 PM and 5 AM Eastern. Keep live tests small.
+- **Check the request body when you change a criterion.** Assert on the exact body sent to RePORTER, not just the output. The API often ignores bad input silently instead of returning an error.
 
-### After Merge
+## Code style
 
-- Delete your feature branch
-- Update your local main branch
-- Close any related issues
+- ES modules, plain JavaScript (no build step), with JSDoc for public functions.
+- `npm run lint` (ESLint 10 flat config) must pass. `npm run format` applies Prettier.
+- Never write to **stdout** from server code. In stdio mode stdout carries the JSON-RPC stream, so use `console.error` for diagnostics.
+- **Input schemas:** use zod objects with `.strict()`. Reuse the helpers in `src/schemas/common.js` and `src/schemas/criteria.js`.
+- **Tool results:**
+  - Return results with `toolResult()`, and declare an `outputSchema` in `src/schemas/outputs.js`.
+  - Catch errors and return `toolErrorResult(error)`. Throw `NIHReporterError` with an `ErrorCodes` value for expected failures.
+- **API access:** go through the API clients so that rate limiting, caching and retries apply. Don't call `fetch` directly.
+- **Configuration:** add new environment variables to `src/config.js`, `.env.example`, the README configuration table and `mcp.json`.
 
----
+## Adding a tool or filter
 
-## Adding New Features
+The step-by-step pattern is under "How to Add a Tool" in [CLAUDE.md](CLAUDE.md). In short:
 
-### Adding a New NIH API Endpoint
+1. Create `src/tools/<name>.js` exporting `create<Name>Tool(clients)`, which returns `{ name, config: { title, description, inputSchema, outputSchema, annotations }, handler }`.
+2. Register it in `createServer()` in `src/server.js`, and mention it in `INSTRUCTIONS`.
+3. Add unit and protocol tests, then update `README.md`, `docs/TOOLS.md`, `CHANGELOG.md` and `mcp.json`.
 
-If the NIH API adds new endpoints, follow these steps:
+For a new RePORTER criterion, first confirm its behavior against the live API. Check that it is honored rather than silently ignored, whether it is case-sensitive, and whether it uses substring or exact matching. Record what you find in `docs/API_NOTES.md`. Then add it to `projectCriteriaShape` and `buildProjectCriteria()` in `src/schemas/criteria.js`.
 
-#### 1. Update API Client
+## Commit messages
 
-```javascript
-// src/api/client.js
-async searchNewEndpoint(params) {
-  const response = await this.post('/v2/new-endpoint/search', params);
-  return response.data;
-}
-```
-
-#### 2. Create Transformer
-
-```javascript
-// src/api/transformers.js
-export class NewEndpointTransformer {
-  static transform(data) {
-    return {
-      // Transform fields
-    };
-  }
-
-  static transformList(dataArray) {
-    return dataArray.map(item => this.transform(item));
-  }
-}
-```
-
-#### 3. Create Tool Schema
-
-```javascript
-// src/schemas/tool-schemas.js
-export const newToolSchema = {
-  name: 'new_tool',
-  description: 'Description of what this tool does',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      // Define parameters
-    },
-    required: ['required_param']
-  }
-};
-```
-
-#### 4. Implement Tool
-
-```javascript
-// src/tools/new-tool.js
-import { newToolSchema } from '../schemas/tool-schemas.js';
-
-export class NewTool {
-  constructor(apiClient, cache = null) {
-    this.apiClient = apiClient;
-    this.cache = cache;
-  }
-
-  getSchema() {
-    return newToolSchema;
-  }
-
-  async execute(params) {
-    // Implementation
-  }
-}
-```
-
-#### 5. Register Tool
-
-```javascript
-// src/server.js
-import { NewTool } from './tools/new-tool.js';
-
-const newTool = new NewTool(apiClient, cache);
-server.addTool(newTool);
-```
-
-#### 6. Add Tests
-
-```javascript
-// tests/unit/tools/new-tool.test.js
-describe('NewTool', () => {
-  test('should execute successfully', async () => {
-    // Test implementation
-  });
-});
-```
-
-#### 7. Update Documentation
-
-- Add to `docs/USAGE.md`
-- Add to `docs/API_REFERENCE.md`
-- Add examples to `docs/EXAMPLES.md`
-
----
-
-## Documentation
-
-### Documentation Standards
-
-- **Clear and concise**: Write for users at different skill levels
-- **Code examples**: Include working examples
-- **Up to date**: Keep docs in sync with code
-- **Complete**: Cover all features and parameters
-- **Well-organized**: Use clear headings and structure
-
-### Documentation Files
-
-- `README.md` - Project overview and quick start
-- `docs/INSTALLATION.md` - Installation instructions
-- `docs/USAGE.md` - Usage guide and tool documentation
-- `docs/API_REFERENCE.md` - Complete API reference
-- `docs/EXAMPLES.md` - Practical examples
-- `CONTRIBUTING.md` - This file
-- `CHANGELOG.md` - Version history (auto-generated)
-
-### Updating Documentation
-
-When you change functionality:
-
-1. Update relevant doc files
-2. Add examples if applicable
-3. Update API reference if schemas changed
-4. Include in commit message
-
-### Writing Examples
-
-Good examples should:
-- Be realistic and practical
-- Include expected output
-- Explain the use case
-- Be testable
-
----
-
-## Reporting Issues
-
-### Bug Reports
-
-Include:
-- **Description**: Clear description of the bug
-- **Steps to reproduce**: Detailed steps
-- **Expected behavior**: What should happen
-- **Actual behavior**: What actually happens
-- **Environment**:
-  - OS and version
-  - Node.js version
-  - MCP client and version
-- **Error messages**: Full error output
-- **Screenshots**: If applicable
-
-### Feature Requests
-
-Include:
-- **Use case**: Why is this needed?
-- **Proposed solution**: How should it work?
-- **Alternatives**: Other approaches considered
-- **Examples**: How would it be used?
-
-### Security Issues
-
-**DO NOT** open public issues for security vulnerabilities.
-
-Instead:
-- Email security@yourproject.com
-- Include detailed description
-- Allow time for fix before disclosure
-
----
-
-## Development Resources
-
-### Helpful Links
-
-- **NIH RePORTER API Docs**: https://api.reporter.nih.gov/
-- **MCP Specification**: https://modelcontextprotocol.io/
-- **Node.js Docs**: https://nodejs.org/docs/
-- **Jest Testing**: https://jestjs.io/
-- **Airbnb Style Guide**: https://github.com/airbnb/javascript
-
-### Project Structure Reference
+Use a conventional type prefix with a short summary, followed by a detailed body:
 
 ```
-nih-reporter-mcp/
-├── src/
-│   ├── index.js              # Entry point
-│   ├── server.js             # MCP server
-│   ├── api/
-│   │   ├── client.js         # NIH API client
-│   │   ├── endpoints.js      # API endpoints
-│   │   └── transformers.js   # Data transformers
-│   ├── tools/
-│   │   ├── search-awards.js
-│   │   ├── get-project.js
-│   │   ├── search-pis.js
-│   │   └── get-publications.js
-│   ├── schemas/
-│   │   └── tool-schemas.js
-│   └── utils/
-│       ├── cache.js
-│       ├── rate-limiter.js
-│       └── error-handler.js
-├── tests/
-│   ├── unit/
-│   └── integration/
-├── docs/
-└── examples/
+<type>: <brief summary, 50 chars or less>
+
+Detailed changes:
+- <specific change>
+
+Files modified:
+- path/to/file.js: <what changed>
+
+Rationale:
+<why>
+
+Impact:
+<breaking changes, new dependencies, or "none">
 ```
 
----
+The types are `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore` and `ci`. Mark breaking changes with `!` (for example `feat!: ...`).
 
-## Questions?
+## Pull requests
 
-- **General questions**: Open a discussion on GitHub
-- **Feature proposals**: Open an issue
-- **Bug reports**: Open an issue
-- **Security concerns**: Email security@yourproject.com
-- **Documentation issues**: Open a PR with fixes
+Before you open a pull request, make sure that:
 
----
+- `npm test` and `npm run lint` pass, and coverage thresholds still hold (`npm run test:coverage`).
+- New behavior has tests, and the docs and `CHANGELOG.md` are updated.
+- No secrets, `.env` files or personal data are committed.
+
+In the description, explain what changed and why. Link related issues, and note any API behavior you verified live.
+
+## Reporting issues
+
+- **Bugs:** include the tool name, the exact arguments, the actual and expected result, your Node.js version and your MCP client. The `request` field in the results of `search_awards`, `summarize_awards`, `search_pis` and `get_publications` shows the exact criteria sent to RePORTER, so include it.
+- **Feature requests:** describe the use case and an example query.
+- **Security vulnerabilities:** don't open a public issue. Use GitHub's private vulnerability reporting (the repository's **Security** tab, "Report a vulnerability").
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
-
----
-
-Thank you for contributing to the NIH Reporter MCP Server! Your efforts help make research data more accessible to everyone.
+By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).

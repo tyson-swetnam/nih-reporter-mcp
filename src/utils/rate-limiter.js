@@ -1,79 +1,97 @@
 /**
- * Token Bucket Rate Limiter
+ * Token bucket rate limiter.
  *
- * Implements a token bucket algorithm for rate limiting API requests.
- * Allows bursts up to capacity while maintaining sustained rate over time.
+ * Allows bursts up to `capacity` while enforcing a sustained rate of
+ * `refillRate` tokens per second. Waiters are served strictly FIFO.
  */
 export class TokenBucket {
-  constructor(capacity = 5, refillRate = 1) {
-    this.capacity = capacity;        // Max burst capacity
-    this.tokens = capacity;          // Current available tokens
-    this.refillRate = refillRate;    // Tokens added per second
-    this.lastRefill = Date.now();
+  /**
+   * @param {number} capacity - Maximum burst size (>= 1)
+   * @param {number} refillRate - Tokens added per second (> 0)
+   * @param {object} [clock] - Injectable clock for tests
+   * @param {() => number} [clock.now]
+   */
+  constructor(capacity = 1, refillRate = 1, clock = {}) {
+    if (!(capacity >= 1)) throw new RangeError('capacity must be >= 1');
+    if (!(refillRate > 0)) throw new RangeError('refillRate must be > 0');
+    this.capacity = capacity;
+    this.refillRate = refillRate;
+    this.now = clock.now || (() => Date.now());
+    this.tokens = capacity;
+    this.lastRefill = this.now();
     this.queue = [];
+    this.timer = null;
   }
 
-  /**
-   * Acquire a token for making a request.
-   * Returns immediately if token available, otherwise queues the request.
-   * @returns {Promise<void>}
-   */
-  async acquire() {
-    this.refill();
-
-    if (this.tokens >= 1) {
-      this.tokens -= 1;
-      return Promise.resolve();
-    }
-
-    // Queue the request
-    return new Promise((resolve) => {
-      this.queue.push({ resolve, timestamp: Date.now() });
-      this.processQueue();
-    });
-  }
-
-  /**
-   * Refill tokens based on elapsed time
-   */
   refill() {
-    const now = Date.now();
-    const elapsed = (now - this.lastRefill) / 1000;
-    const tokensToAdd = elapsed * this.refillRate;
-
-    this.tokens = Math.min(this.capacity, this.tokens + tokensToAdd);
+    const now = this.now();
+    const elapsedSeconds = Math.max(0, now - this.lastRefill) / 1000;
+    this.tokens = Math.min(this.capacity, this.tokens + elapsedSeconds * this.refillRate);
     this.lastRefill = now;
   }
 
   /**
-   * Process queued requests when tokens become available
+   * Wait until a token is available, then consume it.
+   * A waiter whose signal aborts leaves the queue without consuming a token.
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<void>}
    */
-  processQueue() {
-    if (this.queue.length === 0) return;
-
+  acquire(signal) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     this.refill();
-
-    while (this.tokens >= 1 && this.queue.length > 0) {
-      const { resolve } = this.queue.shift();
+    if (this.queue.length === 0 && this.tokens >= 1) {
       this.tokens -= 1;
-      resolve();
+      return Promise.resolve();
     }
-
-    // Schedule next queue processing if items remain
-    if (this.queue.length > 0) {
-      setTimeout(() => this.processQueue(), 1000 / this.refillRate);
-    }
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject, signal, onAbort: null };
+      if (signal) {
+        waiter.onAbort = () => {
+          const index = this.queue.indexOf(waiter);
+          if (index !== -1) this.queue.splice(index, 1);
+          if (this.queue.length === 0 && this.timer) {
+            clearTimeout(this.timer);
+            this.timer = null;
+          }
+          reject(signal.reason);
+        };
+        signal.addEventListener('abort', waiter.onAbort, { once: true });
+      }
+      this.queue.push(waiter);
+      this.schedule();
+    });
   }
 
-  /**
-   * Get current state for debugging
-   */
+  schedule() {
+    if (this.timer || this.queue.length === 0) return;
+    const deficit = Math.max(0, 1 - this.tokens);
+    const waitMs = Math.ceil((deficit / this.refillRate) * 1000);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.drain();
+    }, waitMs);
+    // Never keep the process alive just for queued rate-limit timers.
+    this.timer.unref?.();
+  }
+
+  drain() {
+    this.refill();
+    while (this.queue.length > 0 && this.tokens >= 1) {
+      this.tokens -= 1;
+      const waiter = this.queue.shift();
+      if (waiter.onAbort) waiter.signal.removeEventListener('abort', waiter.onAbort);
+      waiter.resolve();
+    }
+    this.schedule();
+  }
+
   getState() {
+    this.refill();
     return {
       tokens: this.tokens,
       capacity: this.capacity,
-      queueLength: this.queue.length,
       refillRate: this.refillRate,
+      queueLength: this.queue.length,
     };
   }
 }
