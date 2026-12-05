@@ -126,11 +126,15 @@ claude mcp add nih-reporter -- npx -y github:tyson-swetnam/nih-reporter-mcp
 claude mcp list          # check the connection status
 ```
 
-Add `--scope user` to make the server available in all your projects, or `--scope project` to write it to the project's `.mcp.json` and share it through git.
+Add `--scope user` to make the server available in all your projects, or `--scope project` to write it to the project's `.mcp.json` (in this repository that file is gitignored; share `.mcp.json.example` instead).
 
 ### Project `.mcp.json`
 
-A `.mcp.json` file at a project root is picked up by Claude Code when it runs in that directory. This repository ships one that starts the server from the checkout, using a path relative to the repository root:
+A `.mcp.json` file at a project root is picked up by Claude Code when it runs in that directory. This repository ships [`.mcp.json.example`](../.mcp.json.example); copy it to start the server from the checkout, using a path relative to the repository root:
+
+```bash
+cp .mcp.json.example .mcp.json
+```
 
 ```json
 {
@@ -140,18 +144,19 @@ A `.mcp.json` file at a project root is picked up by Claude Code when it runs in
       "command": "node",
       "args": ["src/index.js"],
       "env": {
-        "NIH_API_BASE_URL": "https://api.reporter.nih.gov",
-        "RATE_LIMIT_REQUESTS_PER_SECOND": "1",
-        "CACHE_ENABLED": "true",
-        "CACHE_TTL": "3600000",
-        "NCBI_ENRICHMENT_ENABLED": "true"
+        "NIH_API_BASE_URL": "${NIH_API_BASE_URL:-https://api.reporter.nih.gov}",
+        "RATE_LIMIT_REQUESTS_PER_SECOND": "${RATE_LIMIT_REQUESTS_PER_SECOND:-1}",
+        "CACHE_ENABLED": "${CACHE_ENABLED:-true}",
+        "CACHE_TTL": "${CACHE_TTL:-3600000}",
+        "NCBI_ENRICHMENT_ENABLED": "${NCBI_ENRICHMENT_ENABLED:-true}",
+        "NCBI_API_KEY": "${NCBI_API_KEY:-}"
       }
     }
   }
 }
 ```
 
-The `env` values are the defaults, listed for easy editing. In a different project, use an absolute path to `src/index.js` (or the npx form). Claude Code asks for approval before it starts project-scoped servers.
+Claude Code expands `${VAR}` and `${VAR:-default}` from your environment, so a key such as `NCBI_API_KEY` stays out of the file. An empty value counts as unset. `.mcp.json` itself is gitignored, because MCP configs often contain secrets: keep real keys in your environment or in the local copy, never in the example. In a different project, use an absolute path to `src/index.js` (or the npx form). Claude Code asks for approval before it starts project-scoped servers.
 
 ## Cursor, VS Code and other clients
 

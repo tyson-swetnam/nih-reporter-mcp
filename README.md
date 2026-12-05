@@ -73,7 +73,7 @@ claude mcp add nih-reporter -- npx -y github:tyson-swetnam/nih-reporter-mcp
 claude mcp add nih-reporter -s user -e NCBI_API_KEY=your-key -- node /absolute/path/to/nih-reporter-mcp/src/index.js
 ```
 
-Inside this repository, the checked-in [`.mcp.json`](.mcp.json) already registers the local server (`node src/index.js`) for Claude Code.
+Inside this repository, run `cp .mcp.json.example .mcp.json` to register the local server (`node src/index.js`) for Claude Code. `.mcp.json` is gitignored because MCP configs often hold API keys; the example uses `${VAR:-default}` placeholders that Claude Code expands from your environment.
 
 ## HTTP mode
 
@@ -399,7 +399,7 @@ nih-reporter-mcp/
 │   ├── MCP_CLIENT_CONFIG.md
 │   ├── research/             # Live API probe reports and the RePORTER OpenAPI spec
 │   └── archive/v1/           # 1.x documentation (historical)
-├── .env.example  .mcp.json  mcp.json
+├── .env.example  .mcp.json.example  mcp.json
 ├── CHANGELOG.md  CLAUDE.md  CONTRIBUTING.md  LICENSE
 ├── package.json  vitest.config.js  eslint.config.js
 ```

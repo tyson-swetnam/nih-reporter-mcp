@@ -18,6 +18,7 @@ A full rebuild on `@modelcontextprotocol/sdk` 1.32. Each tool was rewritten agai
   - `MCP_SERVER_NAME` and `MCP_SERVER_VERSION` were removed.
   - Default changes: `NIH_API_TIMEOUT` 30000 → 60000; `RATE_LIMIT_BURST_CAPACITY` 5 → 1, so NIH's 1 req/s limit is never exceeded; `CACHE_MAX_SIZE` 1000 → 500.
   - `.env` is now loaded with Node's `process.loadEnvFile` instead of `dotenv`: from the working directory, or from the file named by `DOTENV_PATH` (dotenv's `DOTENV_CONFIG_PATH` is no longer read).
+- **`.mcp.json` is no longer tracked** (merged from #1): copy `.mcp.json.example`, which uses `${VAR:-default}` placeholders. The unused v1 `RATE_LIMIT_ENABLED` setting was dropped from it.
 - **Dependencies:** `axios`, `dotenv` and `jest` were removed; `zod` 4 was added. `dotenv` 17+ writes to stdout, which corrupts the stdio transport.
 - **HTTP 500 responses from RePORTER are no longer retried.** RePORTER uses them for deterministic request errors.
 
