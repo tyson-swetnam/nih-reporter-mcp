@@ -28,6 +28,7 @@ Thumbs.db
 
 # Build outputs
 dist/
+_site/
 build/
 
 # --- Claude Code local settings & MCP configs (may contain secrets) ---
