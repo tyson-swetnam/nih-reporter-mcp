@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildSite } from '../../scripts/docs-site/build.mjs';
-import { freshness, lifecycle, resolveRef, splitFrontmatter, trustTier } from '../../scripts/docs-site/okf.mjs';
+import { freshness, isScopeDescriptor, lifecycle, parseTimestamp, resolveRef, splitFrontmatter, trustTier } from '../../scripts/docs-site/okf.mjs';
 import { Slugger, relUrl, slugify } from '../../scripts/docs-site/render.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -43,6 +43,23 @@ describe('okf helpers', () => {
     // Without generated, every event is current; events missing by/at are ignored.
     expect(trustTier({ verified: [{ by: 'human:ann', at: '2020-01-01T00:00:00Z' }] }).tier).toBe('human-reviewed');
     expect(trustTier({ generated: gen, verified: [{ by: 'human:ann' }] }).tier).toBe('unverified');
+    // generated without its REQUIRED by is ignored, so every event is current.
+    expect(trustTier({ generated: { at: '2026-12-01T00:00:00Z' }, verified: { by: 'human:a', at: '2026-01-01' } }).tier).toBe('human-reviewed');
+  });
+
+  it('accepts only RFC 3339 date-times and full-dates as timestamps', () => {
+    expect(parseTimestamp('2027-01-01')?.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+    expect(parseTimestamp('2027-01-01T05:00:00+02:00')?.toISOString()).toBe('2027-01-01T03:00:00.000Z');
+    for (const bad of ['review in 2027', '2027-01-01T00:00:00', '1', '2027-02-30', 'next spring']) {
+      expect(parseTimestamp(bad), bad).toBeNull();
+      expect(freshness({ stale_after: bad }, NOW).state, bad).toBe('malformed');
+    }
+  });
+
+  it('treats any value with whitespace as a scope descriptor', () => {
+    expect(isScopeDescriptor('team:docs dashboards')).toBe(true);
+    expect(isScopeDescriptor('https://x.test/a')).toBe(false);
+    expect(isScopeDescriptor('/a.md')).toBe(false);
   });
 
   it('decides freshness from stale_after only and never treats a malformed value as fresh', () => {
@@ -72,6 +89,7 @@ describe('okf helpers', () => {
     expect(splitFrontmatter('---\nokf_version: "0.3"\nx: yes\n---\nbody').frontmatter).toEqual({ okf_version: '0.3', x: 'yes' });
     expect(splitFrontmatter('---\na: 1\na: 2\n---\n').error).toMatch(/invalid YAML/);
     expect(splitFrontmatter('no frontmatter').frontmatter).toBeNull();
+    expect(splitFrontmatter('---\n---\nbody')).toMatchObject({ frontmatter: {}, body: 'body', error: null });
   });
 
   it('slugs headings the way GitHub does', () => {
@@ -79,6 +97,11 @@ describe('okf helpers', () => {
     expect(slugify('Errors & retries')).toBe('errors--retries');
     const s = new Slugger();
     expect(['Foo', 'Foo', 'Foo-1', 'Foo'].map((x) => s.slug(x))).toEqual(['foo', 'foo-1', 'foo-1-1', 'foo-2']);
+    // Same character classes as github-slugger.
+    expect(slugify('x² y')).toBe('x-y');
+    expect(slugify('Step ½')).toBe('step-');
+    expect(slugify('Ⓐ circled')).toBe('ⓐ-circled');
+    expect(slugify('snake_case')).toBe('snake_case');
   });
 
   it('makes page-relative URLs', () => {
@@ -141,6 +164,8 @@ describe('buildSite on a fixture bundle', () => {
         '---\ntype: Reference\ntitle: Old\nstatus: deprecated\nsuperseded_by: /b/beta.md\nstale_after: whenever\n---\n\nSee [gone](#nope) and [missing](missing.md).\n',
       'b/draft.md': '---\ntype: Reference\ntitle: Draft page\nstatus: draft\n---\n\nWork in progress.\n',
       'notes.md': '# Not a concept\n',
+      'c/setup.md': '---\ntype: Guide\ntitle: Setup\nresource: /b/\n---\n\n# Setup\n\n## Setup\n\nSee [again](#setup-1), [beta](../b/beta.md) and [beta again](../b/beta.md#details). Notes.[^A-b][^a-b]\n\n[^A-b]: one\n[^a-b]: two\n',
+      'c/odd.md': '---\ntype: Reference\ntitle: Odd\nstatus: retired\ngenerated: { at: "2026-12-01T00:00:00Z" }\nsources:\n  - resource: team:docs dashboards\n---\n\nText.\n',
     });
     result = await buildSite({ bundleDir: root, outDir: out, now: NOW, strict: true });
   });
@@ -151,7 +176,9 @@ describe('buildSite on a fixture bundle', () => {
   });
 
   it('reports broken links in deprecated concepts as warnings, not errors', () => {
-    expect(result.errors).toEqual([]);
+    // c/setup.md has footnotes without matching sources; everything else is clean.
+    expect(result.errors.every((e) => e.startsWith('c/setup.md') && e.includes('footnote'))).toBe(true);
+    expect(result.errors).toHaveLength(2);
     expect(result.warnings.some((w) => w.includes('b/old.md') && w.includes('#nope'))).toBe(true);
     expect(result.warnings.some((w) => w.includes('b/old.md') && w.includes('missing.md'))).toBe(true);
     expect(result.warnings.some((w) => w.includes('notes.md') && w.includes('not a concept'))).toBe(true);
@@ -169,9 +196,54 @@ describe('buildSite on a fixture bundle', () => {
       const lax = await buildSite({ bundleDir: bad, outDir: null, now: NOW });
       expect(lax.errors).toEqual([]);
       expect(lax.warnings).toHaveLength(3);
+      // A page that would overwrite a generated file is an error.
+      await writeBundle(bad, { 'tags.md': '---\ntype: Guide\ntitle: Tags\n---\n' });
+      const clash = await buildSite({ bundleDir: bad, outDir: null, now: NOW });
+      expect(clash.errors.some((e) => e.startsWith('tags.md') && e.includes('collides'))).toBe(true);
     } finally {
       await rm(bad, { recursive: true, force: true });
     }
+  });
+
+  it('keeps GitHub heading ids when the title H1 is dropped, and gives index pages one h1', async () => {
+    const setup = await read('c/setup.html');
+    expect(setup).toContain('<h1 id="setup">Setup</h1>');
+    expect(setup).toContain('id="setup-1"');
+    expect(result.errors.some((e) => e.includes('#setup-1'))).toBe(false);
+    for (const f of ['index.html', 'a/index.html']) expect((await read(f)).match(/<h1[ >]/g), f).toHaveLength(1);
+    expect(await read('index.html')).toContain('<h2 id="start-here">');
+  });
+
+  it('gives colliding footnote labels, tags and sources distinct ids', async () => {
+    const setup = await read('c/setup.html');
+    const ids = [...setup.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(setup).toContain('id="fn-a-b"');
+    expect(setup).toContain('id="fn-a-b-1"');
+  });
+
+  it('resolves path fields that name a directory, and treats unknown statuses as not current', async () => {
+    expect(result.errors.concat(result.warnings).some((w) => w.includes("resource '/b/'"))).toBe(false);
+    expect(await read('c/setup.html')).toContain('href="../b/index.html"');
+    const odd = await read('c/odd.html');
+    expect(odd).toContain('not a status OKF defines');
+    expect(odd).toContain('tier-unverified'); // no verified events at all
+    expect(odd).toContain('<span class="src-kind">scope</span>');
+    expect(result.warnings.some((w) => w.includes('c/odd.md') && w.includes('generated without by'))).toBe(true);
+    // 6 concepts: deprecated old, draft and retired odd are not current.
+    expect(await read('index.html')).toContain('6 concepts, 3 current');
+  });
+
+  it('never nests a link inside a nav summary, and marks the current page', async () => {
+    const home = await read('index.html');
+    expect(home).not.toMatch(/<summary>[^<]*<a /);
+    expect(home).toMatch(/class="home active" aria-current="page"/);
+    expect(home).toContain('class="overview"');
+  });
+
+  it('dedupes links_to and leaves out self-links', async () => {
+    const manifest = JSON.parse(await read('bundle.json'));
+    expect(manifest.concepts.find((c) => c.id === 'c/setup').links_to).toEqual(['b/beta']);
   });
 
   it('rewrites in-bundle links to page-relative .html and leaves external .md URLs alone', async () => {
@@ -233,6 +305,29 @@ describe('buildSite on a fixture bundle', () => {
     const search = JSON.parse(await read('search-index.json'));
     expect(search.some((d) => d.u === 'a/alpha.html')).toBe(true);
     expect(await read('b/index.html')).toContain('href="beta.html"');
+  });
+});
+
+describe('output directory safety', () => {
+  it('refuses to delete the bundle, its parents or a directory it did not write', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'okf-guard-'));
+    try {
+      const bundle = path.join(root, 'docs');
+      await writeBundle(bundle, { 'index.md': '---\nokf_version: "0.3"\ntitle: G\n---\n', 'a.md': '---\ntype: Guide\ntitle: A\n---\n' });
+      await writeBundle(root, { 'src/keep.js': 'keep\n' });
+      for (const out of [bundle, root, path.join(bundle, 'site'), path.join(root, 'src')]) {
+        await expect(buildSite({ bundleDir: bundle, outDir: out, now: NOW }), out).rejects.toThrow(/refusing/);
+      }
+      expect(await readFile(path.join(bundle, 'a.md'), 'utf8')).toContain('title: A');
+      expect(await readFile(path.join(root, 'src/keep.js'), 'utf8')).toBe('keep\n');
+      // A previous build's output (marked by .nojekyll) is replaced.
+      const site = path.join(root, 'site');
+      await buildSite({ bundleDir: bundle, outDir: site, now: NOW });
+      await buildSite({ bundleDir: bundle, outDir: site, now: NOW });
+      expect(await readFile(path.join(site, 'a.html'), 'utf8')).toContain('<h1');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

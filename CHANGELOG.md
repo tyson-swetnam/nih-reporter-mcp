@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Documentation
 
-- `docs/` is now an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) v0.3 bundle, published at https://tyson-swetnam.github.io/nih-reporter-mcp/. Every page has OKF frontmatter (type, description, tags, provenance) and footnotes that cite its sources.
+- `docs/` is now an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) v0.3 bundle, published at https://tyson-swetnam.github.io/nih-reporter-mcp/. Every current page has OKF frontmatter (type, description, tags, provenance) and footnotes that cite its sources; archived 1.x pages are marked deprecated and point to their replacements.
 - The tool reference is split into one page per tool under `docs/tools/`; `docs/TOOLS.md` is now an overview. The client guide moved to `docs/guides/client-configuration.md` (the old path still resolves), and there is a new `docs/guides/getting-started.md`.
 - New `scripts/docs-site/` generator, `npm run docs:build` / `npm run docs:check`, and a GitHub Actions workflow that validates the bundle with the official OKF validator and deploys it to GitHub Pages.
 

@@ -4,7 +4,7 @@ title: "NIH RePORTER MCP Server Usage Guide"
 description: "Archived 1.x usage guide; it describes 1.x behavior that no longer matches the current server."
 tags: [archive, v1]
 status: deprecated
-superseded_by: /guides/getting-started.md
+superseded_by: /TOOLS.md
 sources:
   - id: v1-tree
     resource: https://github.com/tyson-swetnam/nih-reporter-mcp/tree/07b9fbba06b440c1e48c13739960bf58bd6b31bc

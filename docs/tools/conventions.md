@@ -3,7 +3,7 @@ type: Reference
 title: "Conventions shared by all tools"
 description: "Annotations, result format, strict inputs, errors, retries, project record shapes and pagination common to every tool."
 tags: [tools, errors, pagination, output]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T15:11:33Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-06T19:13:46Z" }
 sources:
   - id: errors-source
     resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/utils/errors.js
@@ -17,6 +17,12 @@ sources:
   - id: common-schemas
     resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/schemas/common.js
     title: "src/schemas/common.js (pagination and toolResult)"
+  - id: enrichment-clients
+    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/api/pubmed-client.js
+    title: "src/api/pubmed-client.js and icite-client.js (retry counts)"
+  - id: reporter-client
+    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/api/reporter-client.js
+    title: "src/api/reporter-client.js (result windows)"
   - id: api-notes
     resource: /API_NOTES.md
     title: "NIH RePORTER, PubMed and iCite: API behavior notes"
@@ -26,7 +32,7 @@ sources:
 - **Results.** A successful call returns `structuredContent`, which is checked against the tool's `outputSchema`. The same object is also sent as pretty-printed JSON in a text content block, for clients that ignore `structuredContent`.
 - **Strict inputs.** Every input object rejects keys it doesn't know, and every array must have at least one item. NIH RePORTER silently ignores unknown keys and empty arrays and then returns the whole database, so the server refuses them instead.[^api-notes]
 - **`request` echo.** Most tools return a `request` field holding the exact `criteria` object sent to RePORTER, after the server's translations (uppercasing, name splitting, date and amount fixes). Check it when a result looks wrong.
-- **Rate limit and cache.** All RePORTER calls share one limiter, 1 request per second by default. Responses are cached in memory for 1 hour by default. See [MCP_CLIENT_CONFIG.md](../guides/client-configuration.md#environment-variables).
+- **Rate limit and cache.** All RePORTER calls share one limiter, 1 request per second by default. Responses are cached in memory for 1 hour by default. See [MCP client configuration](../guides/client-configuration.md#environment-variables).
 
 ## Errors
 
@@ -54,7 +60,7 @@ Errors come back as a normal tool result with `isError: true`, so the model can 
 
 `status` appears only when an HTTP status is known. `details` appears only when there is extra context.
 
-Retries: 429, 502, 503 and 504 responses, timeouts and network errors are retried with exponential backoff starting at 1 s. The server honors `Retry-After`, capped at 30 s. RePORTER requests are retried 3 times by default (`NIH_API_MAX_RETRIES`); PubMed and iCite requests 2 times. HTTP 500 is never retried, because RePORTER returns 500 for requests that will always fail, such as an unsupported sort field.[^http-source]
+Retries: 429, 502, 503 and 504 responses, timeouts and network errors are retried with exponential backoff starting at 1 s. The server honors `Retry-After`, capped at 30 s. RePORTER requests are retried 3 times by default (`NIH_API_MAX_RETRIES`); PubMed and iCite requests 2 times.[^enrichment-clients] HTTP 500 is never retried, because RePORTER returns 500 for requests that will always fail, such as an unsupported sort field.[^http-source]
 
 ## Project record shapes
 
@@ -109,7 +115,7 @@ Missing values are always `null` (or `[]` for lists), so the shape stays stable.
 | `offset` | int | 0 | ≥ 0. Projects: ≤ 14,999. Publications: ≤ 9,999 |
 | `limit` | int | 25 | 1 to 500 |
 
-`offset + limit` cannot exceed the result window: **15,000** for projects and **10,000** for publication link rows. RePORTER can't page past that, so narrow the criteria instead (for example, one fiscal year at a time).[^common-schemas]
+`offset + limit` cannot exceed the result window: **15,000** for projects and **10,000** for publication link rows. RePORTER can't page past that, so narrow the criteria instead (for example, one fiscal year at a time).[^common-schemas][^reporter-client]
 
 Page metadata returned in `meta`:
 
@@ -124,6 +130,8 @@ Page metadata returned in `meta`:
 
 [^api-notes]: NIH RePORTER, PubMed and iCite: API behavior notes
 [^errors-source]: src/utils/errors.js (error codes and tool error results)
+[^enrichment-clients]: src/api/pubmed-client.js and icite-client.js (retry counts)
 [^http-source]: src/api/http.js (timeouts, retries and error mapping)
 [^transformers-source]: src/api/transformers.js (summary and detail record shapes)
 [^common-schemas]: src/schemas/common.js (pagination and toolResult)
+[^reporter-client]: src/api/reporter-client.js (result windows)

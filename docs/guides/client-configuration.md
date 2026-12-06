@@ -3,17 +3,17 @@ type: Guide
 title: "MCP client configuration"
 description: "How to connect the server to Claude Desktop, Claude Code, Cursor, VS Code and other MCP clients over stdio or Streamable HTTP, and every environment variable."
 tags: [setup, configuration, clients, http]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T15:18:41Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-06T19:13:46Z" }
 sources:
   - id: config-source
     resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/config.js
     title: "src/config.js (every environment variable and its default)"
-  - id: http-app-source
-    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/http-app.js
-    title: "src/http-app.js (Streamable HTTP sessions, Origin and Host checks)"
+  - id: index-source
+    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/index.js
+    title: "src/index.js (CLI flags and transport selection)"
 ---
 
-How to connect nih-reporter-mcp v2 to MCP clients. The server speaks **stdio** by default and **Streamable HTTP** with `--http`.[^http-app-source]
+How to connect nih-reporter-mcp v2 to MCP clients. The server speaks **stdio** by default and **Streamable HTTP** with `--http`.[^index-source]
 
 ## Install
 
@@ -319,7 +319,7 @@ Running `node /absolute/path/to/nih-reporter-mcp/src/index.js` in a terminal sho
 
 **HTTP mode returns 403.** The `Host` header wasn't `localhost`, `127.0.0.1` or `[::1]`. See [Streamable HTTP mode](#streamable-http-mode).
 
-**`Input validation error` from a tool.** The arguments didn't match the tool's schema: an unknown key, an empty array, or a bad code. This is deliberate, because RePORTER silently ignores bad criteria and returns the whole database. See [TOOLS.md](../TOOLS.md) for exact parameters and [API_NOTES.md](../API_NOTES.md) for why.
+**`Input validation error` from a tool.** The arguments didn't match the tool's schema: an unknown key, an empty array, or a bad code. This is deliberate, because RePORTER silently ignores bad criteria and returns the whole database. See the [tool reference](../tools/index.md) for exact parameters and [API_NOTES.md](../API_NOTES.md) for why.
 
 [^config-source]: src/config.js (every environment variable and its default)
-[^http-app-source]: src/http-app.js (Streamable HTTP sessions, Origin and Host checks)
+[^index-source]: src/index.js (CLI flags and transport selection)

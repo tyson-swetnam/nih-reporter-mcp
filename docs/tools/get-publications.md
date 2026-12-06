@@ -4,7 +4,7 @@ title: "get_publications"
 description: "PubMed publications linked to NIH-funded projects, by core project number, project number, appl_id or PMID, enriched from PubMed and iCite."
 resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/tools/get-publications.js
 tags: [tools, publications, pubmed, icite]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T15:11:33Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-06T19:13:46Z" }
 sources:
   - id: tool-source
     resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/tools/get-publications.js
@@ -42,7 +42,7 @@ PubMed publications that acknowledge NIH-funded projects. RePORTER's publication
 1. If `appl_ids` were given, one project search finds their core numbers.
 2. `POST /v2/publications/search`, always sorted by `pmid` for stable paging. The default RePORTER sort gives ties in random order.[^publications-probe]
 3. Pagination counts **link rows**, not publications. One PMID funded by several matching projects appears as several rows, which are merged into one item. So a page can hold fewer items than `limit`; `meta.unique_pmids_in_page` gives the item count. When a page boundary cuts through a PMID's rows, one extra request fetches that PMID's remaining rows, so every item lists all of its matching projects[^publications-source] (the PMID can then also appear at the edge of the neighbouring page).
-4. With `enrich` (and PubMed enrichment enabled; see `NCBI_ENRICHMENT_ENABLED`), PubMed ESummary is called by POST in batches of 200 PMIDs. Summaries are cached per PMID. A PMID that PubMed can't find gets `title: null`.[^tool-source]
+4. With `enrich` (and PubMed enrichment enabled; see `NCBI_ENRICHMENT_ENABLED`), PubMed ESummary is called by POST in batches of 200 PMIDs. Summaries are cached per PMID. A PMID that PubMed can't find gets `title: null`.[^publications-source]
 5. With `include_citation_metrics`, iCite is called by GET in batches of 300 PMIDs, and the response is filtered to the requested PMIDs.
 6. If PubMed or iCite fails, the publications are still returned. `meta.enrichment_error` explains what failed, and `meta.enriched` is `false` if PubMed failed.
 

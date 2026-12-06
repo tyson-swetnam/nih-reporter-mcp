@@ -4,7 +4,7 @@ title: "NIH RePORTER, PubMed and iCite: API behavior notes"
 description: "How the RePORTER, PubMed and iCite APIs actually behave, as observed in live probes, including the silent-failure traps the server guards against."
 resource: https://api.reporter.nih.gov/
 tags: [api, reporter, pubmed, icite, gotchas]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T15:18:41Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-06T19:13:46Z" }
 sources:
   - id: projects-probe
     resource: /research/projects-endpoint-probe-2026-12.md
@@ -45,7 +45,7 @@ The most important lesson: **the RePORTER API fails silently.** Many malformed c
 ## Data model
 
 - **One record = one fiscal year of one award.** `5R33MH125126-04` is a full project number; `R33MH125126` is the core number shared by all its years.
-- **Subprojects.** Multi-project awards (P01, P30, P42, U54, ...) have subproject records with a non-null `subproject_id` (a string). Their amounts add up to the parent award. `exclude_subprojects` and `sub_project_only` split a result set exactly in two (verified on FY2024: 72,478 + 11,063 = 83,541)[^live-tests], so use `exclude_subprojects` for funding totals.
+- **Subprojects.** Multi-project awards (P01, P30, P42, U54, ...) have subproject records with a non-null `subproject_id` (a string). Their amounts add up to the parent award.[^live-tests] `exclude_subprojects` and `sub_project_only` split a result set exactly in two (verified on FY2024: 72,478 + 11,063 = 83,541)[^projects-probe], so use `exclude_subprojects` for funding totals.
 - **Field formats.**
   - Dates are ISO strings with no time zone (`2024-02-01T00:00:00`). `date_added` has a real time of day.
   - `terms` is `<a><b>...`. `pref_terms` is separated by `;`, and `spending_categories_desc` by `; `.

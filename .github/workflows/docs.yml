@@ -10,12 +10,16 @@ on:
       - 'docs/**'
       - 'scripts/docs-site/**'
       - 'package.json'
+      - 'tests/unit/docs-site.test.js'
+      - 'vitest.config.js'
       - '.github/workflows/docs.yml'
   pull_request:
     paths:
       - 'docs/**'
       - 'scripts/docs-site/**'
       - 'package.json'
+      - 'tests/unit/docs-site.test.js'
+      - 'vitest.config.js'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 

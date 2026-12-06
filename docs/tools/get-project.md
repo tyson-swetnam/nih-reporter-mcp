@@ -4,14 +4,11 @@ title: "get_project"
 description: "Full details for one project: the most recent fiscal-year record, its funding history, and optionally subprojects and linked publications."
 resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/tools/get-project.js
 tags: [tools, projects, history, publications]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T15:11:33Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-06T19:13:46Z" }
 sources:
   - id: tool-source
     resource: https://github.com/tyson-swetnam/nih-reporter-mcp/blob/main/src/tools/get-project.js
     title: "src/tools/get-project.js (lookup, history, subprojects)"
-  - id: api-notes
-    resource: /API_NOTES.md
-    title: "NIH RePORTER, PubMed and iCite: API behavior notes"
 ---
 
 Full details for one project: the most recent fiscal-year record, the funding history across fiscal years, and optionally subprojects and linked publications.
@@ -41,7 +38,7 @@ Requests are made in this order:
    - When the query was the core number itself, the records from step 1 are the history, unless more records matched than step 1 returned; then the full history request below is made.
    - Otherwise (a full number or `appl_id`), more requests fetch the core number's records:
      - For a parent award: one request for up to 500 records with subprojects excluded. If there are more, a note says the history was truncated.
-     - For a subproject: RePORTER cannot filter by `subproject_id`[^api-notes], so the server pages through all subproject records of the core (500 per request, up to 5,000 rows) and keeps those with the same `subproject_id`. If the cap is hit, a note says older fiscal years may be missing.
+     - For a subproject: RePORTER cannot filter by `subproject_id`[^tool-source], so the server pages through all subproject records of the core (500 per request, up to 5,000 rows) and keeps those with the same `subproject_id`. If the cap is hit, a note says older fiscal years may be missing.
 3. **Subprojects** (`include_subprojects`). Fetches up to 500 subprojects of the core number for the same fiscal year, sorted by `subproject_id`. If the record is itself a subproject, this step is skipped and a note says so.
 4. **Publications** (`include_publications`). Queries the publications endpoint for the core project number, sorted by PMID descending, then enriches the results from PubMed ESummary. iCite metrics are not fetched here; use `get_publications` for those. If there are more links than `publication_limit`, a note points to `get_publications`.
 
@@ -66,4 +63,3 @@ Requests are made in this order:
 ```
 
 [^tool-source]: src/tools/get-project.js (lookup, history, subprojects)
-[^api-notes]: NIH RePORTER, PubMed and iCite: API behavior notes

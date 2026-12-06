@@ -12,8 +12,8 @@
 
   // Search over search-index.json: every query term must match; the score favors
   // title, then tags and type, then description, then body text.
-  const input = document.getElementById('search');
-  const list = document.getElementById('search-results');
+  const input = document.getElementById('okf-search');
+  const list = document.getElementById('okf-search-results');
   if (!input || !list) return;
   let index = null;
   let loading = null;
@@ -61,7 +61,7 @@
         }
         score += s;
       }
-      if (all) out.push({ d, score: d.s === 'deprecated' ? score / 4 : score });
+      if (all) out.push({ d, score: d.s === 'stable' ? score : score / 4 });
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 12).map((r) => r.d);
   }
@@ -80,7 +80,7 @@
       const li = el('li');
       const a = el('a');
       a.href = root + d.u;
-      a.append(el('span', 'r-title', d.t), el('span', 'r-meta', d.s === 'deprecated' ? `${d.y} · deprecated` : d.y));
+      a.append(el('span', 'r-title', d.t), el('span', 'r-meta', d.s === 'stable' ? d.y : `${d.y} · ${d.s}`));
       if (d.d) a.append(el('span', 'r-desc', d.d));
       li.append(a);
       list.append(li);
@@ -101,6 +101,7 @@
       selected = (selected + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length;
       links.forEach((a, i) => a.classList.toggle('sel', i === selected));
     } else if (e.key === 'Enter') {
+      if (list.hidden) return;
       const target = links[selected >= 0 ? selected : 0];
       if (target) window.location.href = target.href;
     } else if (e.key === 'Escape') {

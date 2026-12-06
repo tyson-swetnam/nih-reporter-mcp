@@ -10,14 +10,16 @@
 //
 // Usage: node scripts/docs-site/build.mjs [--bundle docs] [--out _site] [--strict] [--now ISO]
 
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { freshness, isScopeDescriptor, loadBundle, present, resolveRef } from './okf.mjs';
-import { createMarkdown, htmlPath, relUrl, renderDoc, slugify } from './render.mjs';
+import { freshness, generatedOf, isScopeDescriptor, loadBundle, parseTimestamp, present, resolveRef } from './okf.mjs';
+import { Slugger, createMarkdown, htmlPath, relUrl, renderDoc, slugify } from './render.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const mdText = (s) => String(s).replace(/[[\]\\*_`<>]/g, '\\$&');
 const RESERVED_OUTPUTS = ['assets/site.css', 'assets/site.js', 'tags.html', 'search-index.json', 'bundle.json', '.nojekyll'];
 const DEFAULT_REPO = 'https://github.com/tyson-swetnam/nih-reporter-mcp';
 
@@ -33,13 +35,44 @@ const SAFE_URL = /^(https?:|mailto:)/i;
 
 function fmtDate(v) {
   if (!present(v)) return '';
-  const d = v instanceof Date ? v : new Date(String(v));
-  return Number.isNaN(d.getTime()) ? String(v) : d.toISOString().slice(0, 10);
+  const d = parseTimestamp(v);
+  return d ? d.toISOString().slice(0, 10) : String(v);
 }
 
 function firstH1(body) {
-  const m = /^#\s+(.+?)\s*#*\s*$/m.exec(body);
-  return m ? m[1].trim() : null;
+  let fence = null;
+  for (const line of body.split(/\r?\n/)) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (!fence) fence = f[1][0];
+      else if (f[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const m = /^ {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+    if (m) return m[1].trim();
+  }
+  return null;
+}
+
+/** Refuse output directories whose removal would destroy the bundle or other work. */
+async function assertSafeOutDir(outDir, bundleDir) {
+  const contains = (parent, child) => {
+    const rel = path.relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  if (contains(outDir, bundleDir)) throw new Error(`refusing to write to ${outDir}: it is or contains the bundle ${bundleDir}`);
+  if (contains(outDir, process.cwd())) throw new Error(`refusing to write to ${outDir}: it contains the working directory`);
+  if (contains(bundleDir, outDir)) throw new Error(`refusing to write to ${outDir}: it is inside the bundle ${bundleDir}`);
+  let entries;
+  try {
+    entries = await readdir(outDir);
+  } catch {
+    return; // does not exist yet
+  }
+  if (entries.length && !entries.includes('.nojekyll')) {
+    throw new Error(`refusing to replace ${outDir}: it is not empty and was not written by this generator`);
+  }
 }
 
 /**
@@ -82,6 +115,7 @@ export async function buildSite({
   const pageSet = new Set([...mdFiles, ...autoIndexes]);
   for (const p of pageSet) {
     if (fileSet.has(htmlPath(p))) report('error', htmlPath(p), `collides with the page generated from ${p}`);
+    if (RESERVED_OUTPUTS.includes(htmlPath(p))) report('error', p, `its page ${htmlPath(p)} collides with a file the site generator writes`);
   }
   const isPage = (p) => pageSet.has(p);
   const concepts = bundle.concepts;
@@ -122,19 +156,32 @@ export async function buildSite({
     const d = path.posix.dirname(p) === '.' ? '' : path.posix.dirname(p);
     const items = [...concepts.values()]
       .filter((x) => path.posix.dirname(x.path) === (d || '.'))
-      .map((x) => `* [${x.title.replace(/[[\]]/g, '\\$&')}](${path.posix.basename(x.path)}) - ${x.description}`);
+      .map((x) => `* [${mdText(x.title)}](<${path.posix.basename(x.path)}>) - ${x.description}`);
     const sub = [...dirs]
       .filter((x) => x && (path.posix.dirname(x) === (d || '.')))
-      .map((x) => `* [${dirLabel(x)}](${path.posix.basename(x)}/index.md)`);
+      .map((x) => `* [${mdText(dirLabel(x))}](<${path.posix.basename(x)}/index.md>)`);
     return { kind: 'index', title: dirLabel(d), body: [...items, ...sub].join('\n') + '\n', stripTitle: null, dir: d, generated: true };
   }
 
   for (const p of [...pageSet].sort()) {
     const info = pageInfo(p);
     const sourceIds = new Set((info.concept?.sources ?? []).map((s) => (present(s.id) ? String(s.id) : null)).filter(Boolean));
+    // Element ids for the sources panel, unique per page even when ids slug alike.
+    const sourceSlugger = new Slugger();
+    const sourceAnchors = new Map([...sourceIds].map((id) => [id, `source-${sourceSlugger.slug(slugify(id) || 'source')}`]));
     const out = htmlPath(p);
-    const r = renderDoc({ md, file: p, outPath: out, body: info.body, stripTitle: info.stripTitle, sourceIds, isPage, isDir: (d) => dirs.has(d) });
-    rendered.set(p, { ...info, ...r, out, sourceIds });
+    const r = renderDoc({
+      md,
+      file: p,
+      outPath: out,
+      body: info.body,
+      stripTitle: info.stripTitle,
+      sourceAnchors,
+      shiftHeadings: info.kind === 'index',
+      isPage,
+      isDir: (d) => dirs.has(d),
+    });
+    rendered.set(p, { ...info, ...r, out, sourceIds, sourceAnchors });
   }
 
   // ---- link checks and the bundle graph (SPEC 6.4)
@@ -178,12 +225,18 @@ export async function buildSite({
     if (field === 'sources[].resource' && isScopeDescriptor(value)) return { kind: 'scope', value: String(value) };
     const ref = resolveRef(value, c.path);
     if (ref.kind === 'external') return { kind: 'external', url: ref.url };
-    if (ref.kind !== 'internal' || !fileSet.has(ref.path)) {
+    let target = ref.kind === 'internal' ? ref.path : null;
+    if (target !== null) {
+      // A path field may name a directory, like a link (SPEC 6.1, 6.2).
+      if (target === '' || target.endsWith('/')) target = `${target}index.md`;
+      else if (!fileSet.has(target) && dirs.has(target)) target = `${target}/index.md`;
+    }
+    if (target === null || (!fileSet.has(target) && !pageSet.has(target))) {
       report(levelFor(c.path), c.path, `${field} '${value}' is not in the bundle`);
       return { kind: 'missing', value: String(value) };
     }
-    addEdge(c.path, ref.path);
-    return { kind: 'internal', path: ref.path, fragment: ref.fragment };
+    addEdge(c.path, target);
+    return { kind: 'internal', path: target, fragment: ref.fragment };
   };
   const fields = new Map();
   for (const c of concepts.values()) {
@@ -212,9 +265,12 @@ export async function buildSite({
       return i < 0 ? Number.MAX_SAFE_INTEGER : i;
     };
     const items = [...concepts.values()].filter((c) => path.posix.dirname(c.path) === (d || '.'));
-    const hasCurrent = items.some((c) => c.lifecycle.status !== 'deprecated');
+    // Drafts stay listed (marked); deprecated and unknown statuses are hidden when the
+    // directory has current pages (SPEC 5.4: an unknown status is not stable).
+    const listed = (c) => c.lifecycle.current || c.lifecycle.status === 'draft';
+    const hasCurrent = items.some(listed);
     const shown = items
-      .filter((c) => !hasCurrent || c.lifecycle.status !== 'deprecated')
+      .filter((c) => !hasCurrent || listed(c))
       .sort((a, b) => rank(a.path) - rank(b.path) || a.title.localeCompare(b.title));
     const sub = [...dirs]
       .filter((x) => x && path.posix.dirname(x) === (d || '.'))
@@ -224,22 +280,46 @@ export async function buildSite({
   }
   const tree = navTree('');
 
-  function renderNav(node, from) {
+  function renderNav(node, from, first = '') {
     const link = (p, label, cls = '') => {
       const active = p === from ? ' aria-current="page"' : '';
       return `<a href="${relUrl(htmlPath(from), htmlPath(p))}"${active}${cls ? ` class="${cls}"` : ''}>${esc(label)}</a>`;
     };
     const items = node.concepts.map(
-      (c) => `<li>${link(c.path, c.title, c.lifecycle.status === 'deprecated' ? 'deprecated' : '')}</li>`,
+      (c) => `<li>${link(c.path, c.title, c.lifecycle.current ? '' : 'deprecated')}</li>`,
     );
+    if (first) items.unshift(`<li>${first}</li>`);
     for (const s of node.sub) {
       const inside = from.startsWith(`${s.dir}/`);
       const open = inside || s.current ? ' open' : '';
+      // The summary only toggles; the directory's index page is the first entry inside.
       items.push(
-        `<li><details${open}><summary>${link(indexFor(s.dir), s.label)}</summary>${renderNav(s, from)}</details></li>`,
+        `<li><details${open}><summary>${esc(s.label)}</summary>${renderNav(s, from, link(indexFor(s.dir), 'Overview', 'overview'))}</details></li>`,
       );
     }
     return `<ul>${items.join('')}</ul>`;
+  }
+
+  // Tag anchors on tags.html, unique even when two tags slug alike.
+  const tagIds = new Map();
+  {
+    const tagSlugger = new Slugger();
+    const all = [...new Set([...concepts.values()].flatMap((c) => c.tags))].sort((a, b) => a.localeCompare(b));
+    for (const t of all) tagIds.set(t, `tag-${tagSlugger.slug(slugify(t) || 'tag')}`);
+  }
+  // A directory's description is the text its parent index gives it.
+  function dirDescription(d) {
+    if (d === undefined || d === '') return '';
+    const parent = path.posix.dirname(d) === '.' ? '' : path.posix.dirname(d);
+    const idx = bundle.indexes.get(indexFor(parent));
+    if (!idx) return '';
+    for (const line of idx.body.split(/\r?\n/)) {
+      const m = /^\s*[*-]\s+\[[^\]]*\]\(<?([^)>\s]+)>?\)\s+-\s+(.+)$/.exec(line);
+      if (!m) continue;
+      const ref = resolveRef(m[1], indexFor(parent));
+      if (ref.kind === 'internal' && (ref.path === indexFor(d) || ref.path === `${d}/`)) return m[2].trim();
+    }
+    return '';
   }
 
   // ---- page assembly
@@ -285,9 +365,10 @@ export async function buildSite({
       malformed: `malformed stale_after: ${f.value}`,
     }[f.state];
     facts.push(`<div><dt>Freshness</dt><dd><span class="badge fresh-${f.state}">${esc(freshText)}</span></dd></div>`);
-    if (fm.generated && typeof fm.generated === 'object' && present(fm.generated.by)) {
-      const at = present(fm.generated.at) ? ` on <time datetime="${esc(String(fm.generated.at))}">${esc(fmtDate(fm.generated.at))}</time>` : '';
-      facts.push(`<div><dt>Generated</dt><dd><code>${esc(String(fm.generated.by))}</code>${at}</dd></div>`);
+    const gen = generatedOf(fm);
+    if (gen) {
+      const at = present(gen.at) ? ` on <time datetime="${esc(String(gen.at))}">${esc(fmtDate(gen.at))}</time>` : '';
+      facts.push(`<div><dt>Generated</dt><dd><code>${esc(String(gen.by))}</code>${at}</dd></div>`);
     }
     if (c.trust.current.length) {
       facts.push(
@@ -297,12 +378,12 @@ export async function buildSite({
     const res = fields.get(c.path).resource;
     if (res) facts.push(`<div><dt>Describes</dt><dd>${link(from, res, shortLabel(res))}</dd></div>`);
     if (c.tags.length) {
-      const tags = c.tags.map((t) => `<a class="tag" href="${relUrl(from, 'tags.html')}#tag-${esc(slugify(t))}">${esc(t)}</a>`);
+      const tags = c.tags.map((t) => `<a class="tag" href="${relUrl(from, 'tags.html')}#${esc(tagIds.get(t))}">${esc(t)}</a>`);
       facts.push(`<div><dt>Tags</dt><dd>${tags.join(' ')}</dd></div>`);
     }
     return `<header class="concept-head">
 <p class="eyebrow"><span class="type">${esc(c.type)}</span> <span class="concept-id">${esc(c.id)}</span></p>
-<h1>${esc(c.title)}</h1>
+<h1${r.titleId ? ` id="${esc(r.titleId)}"` : ''}>${esc(c.title)}</h1>
 ${c.description ? `<p class="lead">${esc(c.description)}</p>` : ''}
 <dl class="facts">${facts.join('')}</dl>
 </header>`;
@@ -345,9 +426,9 @@ ${c.description ? `<p class="lead">${esc(c.description)}</p>` : ''}
         const span = w && typeof w === 'object' && present(w.from) ? ` between ${esc(fmtDate(w.from))} and ${esc(fmtDate(w.to))}` : '';
         signals.push(`used ${esc(String(s.usage_count))} times${span}`);
       }
-      return `<li${id ? ` id="source-${esc(slugify(id))}"` : ''}>${id ? `<code class="src-id">${esc(id)}</code> ` : ''}${link(from, s.ref, label)} <span class="src-kind">${esc(kind)}</span>${signals.length ? `<span class="src-signals">${signals.join(' · ')}</span>` : ''}</li>`;
+      return `<li${id ? ` id="${esc(r.sourceAnchors.get(id))}"` : ''}>${id ? `<code class="src-id">${esc(id)}</code> ` : ''}${link(from, s.ref, label)} <span class="src-kind">${esc(kind)}</span>${signals.length ? `<span class="src-signals">${signals.join(' · ')}</span>` : ''}</li>`;
     });
-    return `<section class="sources" aria-labelledby="sources-title"><h2 id="sources-title">Sources</h2><ol>${items.join('')}</ol></section>`;
+    return `<section class="sources" aria-labelledby="okf-sources-title"><h2 id="okf-sources-title">Sources</h2><ol>${items.join('')}</ol></section>`;
   }
 
   function historyPanel(r) {
@@ -393,7 +474,12 @@ ${c.description ? `<p class="lead">${esc(c.description)}</p>` : ''}
     const from = r.out;
     const root = relUrl(from, 'index.html').replace(/index\.html$/, '') || './';
     const title = p === 'index.md' ? bundleTitle : `${r.title} · ${bundleTitle}`;
-    const description = r.concept?.description || (p === 'index.md' ? String(meta.description ?? '') : '');
+    const description =
+      r.concept?.description ||
+      (p === 'index.md' ? String(meta.description ?? '') : '') ||
+      (r.kind === 'index' ? dirDescription(r.dir) || `Pages in ${r.title}, part of ${bundleTitle}.` : '') ||
+      (r.kind === 'tags' ? `Concepts in ${bundleTitle}, grouped by tag.` : '') ||
+      (r.kind === 'log' ? `History of changes to ${bundleTitle}.` : '');
     const rawLink = fileSet.has(p) ? `<a href="${relUrl(from, p)}" type="text/markdown">Markdown source</a> · <a class="external" rel="noopener" href="${esc(githubUrl(p))}">View on GitHub</a> · <a class="external" rel="noopener" href="${esc(githubUrl(p, 'edit'))}">Edit</a>` : '';
     return `<!doctype html>
 <html lang="en">
@@ -409,23 +495,23 @@ ${fileSet.has(p) ? `<link rel="alternate" type="text/markdown" href="${relUrl(fr
 <script defer src="${root}assets/site.js"></script>
 </head>
 <body class="kind-${r.kind}">
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#okf-main">Skip to content</a>
 <header class="topbar">
-<button class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Menu">☰</button>
+<button class="nav-toggle" type="button" aria-controls="okf-sidebar" aria-expanded="false" aria-label="Menu">☰</button>
 <a class="brand" href="${root}index.html">${esc(bundleTitle)}</a>
 <div class="search" role="search">
-<input id="search" type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
-<ol id="search-results" hidden></ol>
+<input id="okf-search" type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+<ol id="okf-search-results" hidden></ol>
 </div>
 <a class="gh external" rel="noopener" href="${esc(repoUrl)}">GitHub</a>
 </header>
 <div class="layout">
-<nav class="sidebar" id="sidebar" aria-label="Documentation">
-<a class="home${p === 'index.md' ? ' active' : ''}" href="${root}index.html">Home</a>
+<nav class="sidebar" id="okf-sidebar" aria-label="Documentation">
+<a class="home${p === 'index.md' ? ' active' : ''}"${p === 'index.md' ? ' aria-current="page"' : ''} href="${root}index.html">Home</a>
 ${renderNav(tree, p)}
 <p class="nav-extra"><a href="${root}tags.html">Tags</a>${pageSet.has('log.md') ? ` · <a href="${root}log.html">History</a>` : ''}</p>
 </nav>
-<main id="main">
+<main id="okf-main">
 <article>
 ${breadcrumbs(p, from)}
 ${main}
@@ -443,6 +529,7 @@ ${toc(r)}
   }
 
   if (outDir) {
+    await assertSafeOutDir(path.resolve(outDir), path.resolve(bundleDir));
     await rm(outDir, { recursive: true, force: true });
     await mkdir(outDir, { recursive: true });
   }
@@ -460,16 +547,16 @@ ${historyPanel(r)}
 ${backlinksPanel(p, from)}`;
     } else if (p === 'index.md') {
       const count = [...concepts.values()];
-      const current = count.filter((c) => c.lifecycle.status !== 'deprecated').length;
+      const current = count.filter((c) => c.lifecycle.current).length;
       main = `<header class="concept-head home-head">
 <p class="eyebrow"><span class="type">OKF ${esc(String(meta.okf_version ?? ''))} bundle</span></p>
-<h1>${esc(bundleTitle)}</h1>
+<h1${r.titleId ? ` id="${esc(r.titleId)}"` : ''}>${esc(bundleTitle)}</h1>
 ${present(meta.description) ? `<p class="lead">${esc(String(meta.description))}</p>` : ''}
 <p class="stats">${count.length} concepts, ${current} current · <a href="tags.html">browse by tag</a>${pageSet.has('log.md') ? ' · <a href="log.html">history</a>' : ''}</p>
 </header>
 <div class="body index-body">${r.html}</div>`;
     } else {
-      main = `<header class="concept-head"><h1>${esc(r.title)}</h1></header>
+      main = `<header class="concept-head"><h1${r.titleId ? ` id="${esc(r.titleId)}"` : ''}>${esc(r.title)}</h1></header>
 <div class="body${r.kind === 'index' ? ' index-body' : ''}">${r.html}</div>`;
     }
     if (outDir) writes.push(writeOut(outDir, from, shell({ p, r, main })));
@@ -481,11 +568,11 @@ ${present(meta.description) ? `<p class="lead">${esc(String(meta.description))}<
         site.tags.get(t).push(c);
       }
       const f = freshness(c.frontmatter, now);
-      site.search.push({ u: from, t: c.title, d: c.description, y: c.type, g: c.tags, s: c.lifecycle.status, x: r.text.slice(0, 6000) });
+      site.search.push({ u: relUrl('index.html', from), t: c.title, d: c.description, y: c.type, g: c.tags, s: c.lifecycle.status, x: r.text.slice(0, 6000) });
       site.manifest.push({
         id: c.id,
         path: c.path,
-        url: from,
+        url: relUrl('index.html', from),
         type: c.type,
         title: c.title,
         description: c.description,
@@ -495,13 +582,17 @@ ${present(meta.description) ? `<p class="lead">${esc(String(meta.description))}<
         trust_tier: c.trust.tier,
         freshness: f.state,
         stale_after: f.value ?? null,
-        generated: c.frontmatter.generated ?? null,
+        generated: generatedOf(c.frontmatter),
         verified: c.trust.current,
         sources: c.sources.map((s) => ({ id: s.id ?? null, resource: String(s.resource), title: s.title ?? null })),
-        links_to: r.links.filter((l) => l.kind === 'internal' && concepts.has(l.target)).map((l) => l.target.replace(/\.md$/, '')),
+        links_to: [
+          ...new Set(
+            r.links.filter((l) => l.kind === 'internal' && concepts.has(l.target) && l.target !== p).map((l) => l.target.replace(/\.md$/, '')),
+          ),
+        ],
       });
     } else if (r.kind !== 'other') {
-      site.search.push({ u: from, t: r.title, d: '', y: r.kind === 'log' ? 'History' : 'Index', g: [], s: 'stable', x: r.text.slice(0, 3000) });
+      site.search.push({ u: relUrl('index.html', from), t: r.title, d: '', y: r.kind === 'log' ? 'History' : 'Index', g: [], s: 'stable', x: r.text.slice(0, 3000) });
     }
   }
 
@@ -516,12 +607,12 @@ ${present(meta.description) ? `<p class="lead">${esc(String(meta.description))}<
           .sort((a, b) => a.title.localeCompare(b.title))
           .map(
             (c) =>
-              `<li><a href="${htmlPath(c.path)}"${c.lifecycle.status === 'deprecated' ? ' class="deprecated"' : ''}>${esc(c.title)}</a> <span class="type-mini">${esc(c.type)}</span></li>`,
+              `<li><a href="${relUrl('tags.html', htmlPath(c.path))}"${c.lifecycle.current ? '' : ' class="deprecated"'}>${esc(c.title)}</a> <span class="type-mini">${esc(c.type)}</span></li>`,
           );
-        return `<h2 id="tag-${esc(slugify(t))}">${esc(t)} <span class="count">${list.length}</span></h2><ul>${list.join('')}</ul>`;
+        return `<h2 id="${esc(tagIds.get(t))}">${esc(t)} <span class="count">${list.length}</span></h2><ul>${list.join('')}</ul>`;
       })
       .join('\n')}</div>`;
-    const tagsPage = { out: 'tags.html', title: 'Tags', kind: 'tags', headings: [] };
+    const tagsPage = { out: 'tags.html', title: 'Tags', kind: 'tags', headings: [], titleId: null };
     writes.push(writeOut(outDir, 'tags.html', shell({ p: 'tags.md', r: tagsPage, main: tagsMain })));
 
     writes.push(writeOut(outDir, 'search-index.json', JSON.stringify(site.search)));
@@ -586,8 +677,8 @@ async function main() {
     console.log('  --check   validate only; write nothing (implies --strict)');
     return;
   }
-  const now = values.now ? new Date(values.now) : new Date();
-  if (Number.isNaN(now.getTime())) throw new Error(`--now is not a valid date: ${values.now}`);
+  const now = values.now ? parseTimestamp(values.now) : new Date();
+  if (!now) throw new Error(`--now must be an RFC 3339 date-time or a date: ${values.now}`);
   const result = await buildSite({
     bundleDir: path.resolve(values.bundle),
     outDir: values.check ? null : path.resolve(values.out),
@@ -603,7 +694,16 @@ async function main() {
   if (result.errors.length) process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   main().catch((err) => {
     console.error(err);
     process.exitCode = 1;

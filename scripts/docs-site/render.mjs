@@ -7,11 +7,14 @@ import footnote from 'markdown-it-footnote';
 import path from 'node:path';
 import { resolveRef } from './okf.mjs';
 
-/** github-slugger compatible: lowercase, drop punctuation and symbols, spaces -> "-", no trimming. */
+/**
+ * github-slugger compatible: lowercase, keep alphabetic characters, marks, decimal digits,
+ * connector punctuation, spaces and hyphens; spaces become "-"; no trimming.
+ */
 export function slugify(text) {
   return String(text)
     .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
+    .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc} -]/gu, '')
     .replace(/ /g, '-');
 }
 
@@ -67,15 +70,26 @@ export function createMarkdown() {
   const md = new MarkdownIt({ html: false, linkify: true, typographer: false });
   md.use(footnote);
 
-  const labelId = (meta) => (meta.label !== undefined ? slugify(meta.label) || String(meta.id + 1) : String(meta.id + 1));
-  md.renderer.rules.footnote_anchor_name = (tokens, idx) => `-${labelId(tokens[idx].meta)}`;
+  // Footnote ids are unique per page: labels are slugged, inline notes get their own prefix,
+  // and collisions after slugging get a numeric suffix.
+  md.renderer.rules.footnote_anchor_name = (tokens, idx, options, env) => {
+    const meta = tokens[idx].meta;
+    env.fnIds ??= new Map();
+    env.fnSlugger ??= new Slugger();
+    if (!env.fnIds.has(meta.id)) {
+      const base = meta.label !== undefined ? slugify(meta.label) || 'note' : `inline-${meta.id + 1}`;
+      env.fnIds.set(meta.id, env.fnSlugger.slug(base));
+    }
+    return `-${env.fnIds.get(meta.id)}`;
+  };
   // Footnote definitions get a link to the matching entry in the page's sources panel.
   const defaultOpen = md.renderer.rules.footnote_open;
   md.renderer.rules.footnote_open = (tokens, idx, options, env, slf) => {
     const html = defaultOpen(tokens, idx, options, env, slf);
     const label = tokens[idx].meta.label;
-    if (label !== undefined && env.sourceIds?.has(label)) {
-      return `${html}<a class="fn-source" href="#source-${slugify(label)}" title="Show this source">source</a> `;
+    if (label !== undefined && env.sourceAnchors?.has(label)) {
+      const anchor = md.utils.escapeHtml(env.sourceAnchors.get(label));
+      return `${html}<a class="fn-source" href="#${anchor}" title="Show this source">source</a> `;
     }
     return html;
   };
@@ -102,24 +116,36 @@ export function createMarkdown() {
 
 /**
  * Render one bundle Markdown file.
- * ctx: { md, file (bundle path), outPath, body, title, stripTitle, sourceIds:Set, isPage(path)->bool,
- *        exists(path)->bool }
- * Returns { html, headings:[{level,id,text}], anchors:Set, links:[{href, target, line, kind}], footnoteLabels, text }
+ * ctx: { md, file (bundle path), outPath, body, stripTitle, sourceAnchors: Map(source id -> element id),
+ *        shiftHeadings: bool, isPage(path)->bool, isDir(path)->bool }
+ * Returns { html, titleId, headings:[{level,id,text}], anchors:Set, links:[{href, target, line, kind}],
+ *           footnoteLabels, text }
  */
 export function renderDoc(ctx) {
   const { md, file, outPath, body } = ctx;
-  const env = { sourceIds: ctx.sourceIds ?? new Set() };
+  const env = { sourceAnchors: ctx.sourceAnchors ?? new Map() };
   const tokens = md.parse(body, env);
+  const slugger = new Slugger();
+  let titleId = null;
 
-  // Drop a leading H1 only when it repeats the frontmatter title.
+  // Drop a leading H1 only when it repeats the frontmatter title. Its slug is still taken
+  // first, so later heading ids match the ones GitHub gives the same file.
   if (ctx.stripTitle && tokens[0]?.type === 'heading_open' && tokens[0].tag === 'h1') {
-    const text = inlineText(tokens[1]?.children).trim();
-    if (text === String(ctx.stripTitle).trim()) tokens.splice(0, 3);
+    const raw = inlineText(tokens[1]?.children);
+    if (raw.trim() === String(ctx.stripTitle).trim()) {
+      titleId = slugger.slug(raw);
+      tokens.splice(0, 3);
+    }
+  }
+  // Index pages use "#" for section headings (OKF 8); the page title is the only <h1>.
+  if (ctx.shiftHeadings) {
+    for (const t of tokens) {
+      if ((t.type === 'heading_open' || t.type === 'heading_close') && t.tag !== 'h6') t.tag = `h${Number(t.tag.slice(1)) + 1}`;
+    }
   }
 
-  const slugger = new Slugger();
   const headings = [];
-  const anchors = new Set();
+  const anchors = new Set(titleId ? [titleId] : []);
   const links = [];
   let plain = '';
 
@@ -190,5 +216,5 @@ export function renderDoc(ctx) {
   // Footnote ids are anchors too.
   for (const m of html.matchAll(/ id="(fn(?:ref)?-[^"]+)"/g)) anchors.add(m[1]);
   const footnoteLabels = Object.keys(env.footnotes?.refs ?? {}).map((k) => k.replace(/^:/, ''));
-  return { html, headings, anchors, links, footnoteLabels, text: plain.replace(/\s+/g, ' ').trim() };
+  return { html, titleId, headings, anchors, links, footnoteLabels, text: plain.replace(/\s+/g, ' ').trim() };
 }

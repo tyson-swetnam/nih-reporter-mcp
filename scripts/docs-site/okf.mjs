@@ -27,10 +27,10 @@ export async function listFiles(root, rel = '') {
 /** Split a Markdown file into { frontmatter, body, error }. YAML 1.2 core schema, unique keys. */
 export function splitFrontmatter(text) {
   const src = text.replace(/^\uFEFF/, '');
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(src);
+  const m = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(src);
   if (!m) return { frontmatter: null, body: src, error: null };
   try {
-    const data = parseYaml(m[1], { schema: 'core', uniqueKeys: true, version: '1.2' });
+    const data = parseYaml(m[1] ?? '', { schema: 'core', uniqueKeys: true, version: '1.2' });
     if (data !== null && (typeof data !== 'object' || Array.isArray(data))) {
       return { frontmatter: null, body: src.slice(m[0].length), error: 'frontmatter is not a mapping' };
     }
@@ -54,17 +54,40 @@ export function asList(v) {
   return Array.isArray(v) ? v.filter(present) : [v];
 }
 
-function toDate(v) {
+const FULL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$/;
+
+/**
+ * Parse an OKF timestamp: an RFC 3339 date-time with an offset, or a full-date (midnight UTC).
+ * No other form is valid (SPEC 5), so anything else returns null.
+ */
+export function parseTimestamp(v) {
   if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
-  if (typeof v !== 'string' || !v.trim()) return null;
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  const fd = FULL_DATE.exec(s);
+  let d = null;
+  if (fd) {
+    d = new Date(Date.UTC(Number(fd[1]), Number(fd[2]) - 1, Number(fd[3])));
+    if (d.getUTCMonth() !== Number(fd[2]) - 1 || d.getUTCDate() !== Number(fd[3])) return null;
+  } else if (DATE_TIME.test(s)) {
+    d = new Date(s.replace(' ', 'T'));
+  }
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+}
+const toDate = parseTimestamp;
+
+/** generated, or null when it is absent or lacks its REQUIRED `by` (SPEC 5.2, 11.2 rule 3). */
+export function generatedOf(fm) {
+  const g = fm?.generated;
+  return g && typeof g === 'object' && !Array.isArray(g) && present(g.by) ? g : null;
 }
 
 /** Trust tier from current verification events only (SPEC 5.3). */
 export function trustTier(fm) {
-  const generatedAt = fm && typeof fm.generated === 'object' && fm.generated ? toDate(fm.generated.at) : null;
-  const hasGenerated = !!(fm && typeof fm.generated === 'object' && fm.generated);
+  const gen = generatedOf(fm);
+  const hasGenerated = !!gen;
+  const generatedAt = gen ? toDate(gen.at) : null;
   const events = asList(fm?.verified).filter(
     (e) => e && typeof e === 'object' && present(e.by) && present(e.at),
   );
@@ -134,8 +157,8 @@ function safeDecode(s) {
 
 /** Is a sources[].resource a followable value or a scope descriptor (SPEC 5.1)? */
 export function isScopeDescriptor(value) {
-  const v = String(value).trim();
-  return !SCHEME.test(v) && /\s/.test(v);
+  // A URI or path can't contain raw whitespace, so any value with whitespace is a descriptor.
+  return /\s/.test(String(value).trim());
 }
 
 /**
@@ -190,6 +213,17 @@ export async function loadBundle(root) {
         lifecycle: lifecycle(fm),
         trust: trustTier(fm),
       });
+      if (present(fm.generated) && !generatedOf(fm)) {
+        problems.push({ level: 'warning', file: rel, message: 'generated without by is ignored (OKF 5.2)' });
+      }
+      for (const e of asList(fm.verified)) {
+        if (!e || typeof e !== 'object' || !present(e.by) || !present(e.at)) {
+          problems.push({ level: 'warning', file: rel, message: 'verified event without by and at is ignored (OKF 5.2)' });
+        }
+      }
+      if (present(fm.stale_after) && !toDate(fm.stale_after)) {
+        problems.push({ level: 'warning', file: rel, message: `stale_after '${fm.stale_after}' is not a valid timestamp, so it is never fresh (OKF 5.5)` });
+      }
     } else {
       others.set(rel, doc);
     }
