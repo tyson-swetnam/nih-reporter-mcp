@@ -1,4 +1,24 @@
-# NIH RePORTER, PubMed and iCite: API behavior notes
+---
+type: Reference
+title: "NIH RePORTER, PubMed and iCite: API behavior notes"
+description: "How the RePORTER, PubMed and iCite APIs actually behave, as observed in live probes, including the silent-failure traps the server guards against."
+resource: https://api.reporter.nih.gov/
+tags: [api, reporter, pubmed, icite, gotchas]
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-06T19:13:46Z" }
+sources:
+  - id: projects-probe
+    resource: /research/projects-endpoint-probe-2026-12.md
+    title: "NIH RePORTER v2 /v2/projects/search: findings from live probing"
+  - id: publications-probe
+    resource: /research/publications-docs-enrichment-probe-2026-12.md
+    title: "NIH RePORTER v2 research report: publications, official docs, NCBI and iCite enrichment"
+  - id: swagger
+    resource: /research/reporter-v2-swagger.json
+    title: "RePORTER v2 OpenAPI spec, as fetched"
+  - id: live-tests
+    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/tree/main/tests/live
+    title: "Live test suite (tests/live), run against the real APIs"
+---
 
 This is a digest of the API behavior this server depends on, as observed in live probes on 2026-12-04. It is meant for maintainers changing the API layer and for users trying to understand surprising results. The full evidence, with request bodies and counts, is in:
 
@@ -6,7 +26,7 @@ This is a digest of the API behavior this server depends on, as observed in live
 - [docs/research/publications-docs-enrichment-probe-2026-12.md](research/publications-docs-enrichment-probe-2026-12.md): `/v2/publications/search`, official docs compared with live behavior, and PubMed and iCite enrichment
 - [docs/research/reporter-v2-swagger.json](research/reporter-v2-swagger.json): the official OpenAPI spec, as fetched
 
-The most important lesson: **the RePORTER API fails silently.** Many malformed criteria aren't rejected; they are ignored, and the API returns the whole database with HTTP 200. Most of the server's validation exists to prevent that.
+The most important lesson: **the RePORTER API fails silently.** Many malformed criteria aren't rejected; they are ignored, and the API returns the whole database with HTTP 200.[^projects-probe] Most of the server's validation exists to prevent that.
 
 ## Endpoints
 
@@ -18,14 +38,14 @@ The most important lesson: **the RePORTER API fails silently.** Many malformed c
 | NIH iCite | `GET https://icite.od.nih.gov/api/pubs?pmids=...&fl=...` | Citation metrics |
 
 - RePORTER has **only these two endpoints**. There is no GET-by-ID, so `get_project` searches on `project_nums` or `appl_ids`. GET on either endpoint returns 405.
-- The swagger schema shows camelCase property names (`fiscalYears`), but the wire format is **snake_case**. camelCase keys are silently ignored. Don't generate a client from the OpenAPI property names.
+- The swagger schema shows camelCase property names (`fiscalYears`), but the wire format is **snake_case**. camelCase keys are silently ignored. Don't generate a client from the OpenAPI property names.[^swagger]
 - Key matching ignores letter case but not underscores: `FISCAL_YEARS` works, `FiscalYears` is ignored.
 - The project search response looks like `{"meta": {search_id, total, offset, limit, sort_field, sort_order, sorted_by_relevance, properties: {URL}}, "results": [...]}`.
 
 ## Data model
 
 - **One record = one fiscal year of one award.** `5R33MH125126-04` is a full project number; `R33MH125126` is the core number shared by all its years.
-- **Subprojects.** Multi-project awards (P01, P30, P42, U54, ...) have subproject records with a non-null `subproject_id` (a string). Their amounts add up to the parent award. `exclude_subprojects` and `sub_project_only` split a result set exactly in two (verified on FY2024: 72,478 + 11,063 = 83,541), so use `exclude_subprojects` for funding totals.
+- **Subprojects.** Multi-project awards (P01, P30, P42, U54, ...) have subproject records with a non-null `subproject_id` (a string). Their amounts add up to the parent award.[^live-tests] `exclude_subprojects` and `sub_project_only` split a result set exactly in two (verified on FY2024: 72,478 + 11,063 = 83,541)[^projects-probe], so use `exclude_subprojects` for funding totals.
 - **Field formats.**
   - Dates are ISO strings with no time zone (`2024-02-01T00:00:00`). `date_added` has a real time of day.
   - `terms` is `<a><b>...`. `pref_terms` is separated by `;`, and `spending_categories_desc` by `; `.
@@ -115,7 +135,7 @@ Criteria the server doesn't expose: `project_num_split` and `full_study_sections
 
 `spending_categories` returns 200 but doesn't actually sort.
 
-The server exposes 21 of the working fields under friendlier names; see [TOOLS.md](TOOLS.md#search_awards).
+The server exposes 21 of the working fields under friendlier names; see [search_awards](tools/search-awards.md).
 
 - **Relevance.** A text search is relevance-ranked by default (`meta.sorted_by_relevance: true`). An explicit `sort_field` overrides it, even though `meta` still says `sorted_by_relevance: true`. That's why the server reports `sorted_by_relevance` as false whenever you give a `sort`.
 - **`sort_order`.** Values are case-insensitive. An unrecognized value or `""` is treated as ascending, and when it is omitted the default is ascending too. Whenever the server sends a sort, it sends `asc` or `desc`.
@@ -178,7 +198,7 @@ Responses are cached in memory: RePORTER responses keyed by the full request bod
   - Different criteria are ANDed.
 - **The `appl_ids` trap.** It returns every row for any PMID linked to that appl_id, including rows for other projects. It matches only a core project's *latest* appl_id; older years return 0.
 - **Ignored, so you get all 8.4M rows:** `search_text`, `pub_years`, `fiscal_years`, `pi_names`, `project_nums`, and empty arrays. Leaving out `criteria` entirely returns 400.
-- **There is no way to search publications by topic, year or author in RePORTER.**
+- **There is no way to search publications by topic, year or author in RePORTER.**[^publications-probe]
 
 ## PubMed ESummary pitfalls
 
@@ -226,3 +246,8 @@ Responses are cached in memory: RePORTER responses keyed by the full request bod
 - iCite rate limits.
 - EFetch batch caps.
 - What `outcomes_only` means, and valid `arra_type` values.
+
+[^projects-probe]: NIH RePORTER v2 /v2/projects/search: findings from live probing
+[^publications-probe]: NIH RePORTER v2 research report: publications, official docs, NCBI and iCite enrichment
+[^swagger]: RePORTER v2 OpenAPI spec, as fetched
+[^live-tests]: Live test suite (tests/live), run against the real APIs

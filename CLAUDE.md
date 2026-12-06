@@ -108,7 +108,9 @@ npm run test:protocol       # tests/protocol + tests/e2e
 npm run test:live           # NIH_LIVE=1: tests/live only, real APIs, serial, ~1 req/s; use sparingly
 npm run test:coverage       # v8 coverage; thresholds 85% lines/functions/statements, 75% branches
 npx vitest run tests/unit/criteria.test.js   # a single file
-npm run lint                # eslint src tests
+npm run lint                # eslint src tests scripts
+npm run docs:build          # docs/ (OKF v0.3 bundle) -> _site/, strict link/anchor/footnote checks
+npm run docs:check          # same checks, writes nothing
 npm run format              # prettier
 ```
 
@@ -134,9 +136,11 @@ src/utils/        cache.js (LRU+TTL, byte cap, single-flight wrap, stable keys),
                   bucket; acquire(signal) drops cancelled waiters), errors.js
 src/resources.js  nih-reporter://guide/search (markdown), nih-reporter://reference/codes (JSON)
 src/prompts.js    investigator_portfolio, institution_funding_overview, research_topic_landscape
+scripts/docs-site/ build.mjs (OKF bundle -> static site: trust tiers, sources, footnotes, backlinks, tags,
+                  search, bundle.json), okf.mjs (bundle reader), render.mjs (markdown-it, GitHub slugs, links)
 ```
 
-**Tools:** `search_awards`, `summarize_awards`, `get_project`, `search_pis`, `get_publications`. All are read-only and annotated `readOnlyHint`, `idempotentHint` and `openWorldHint`. The full parameter reference is in `docs/TOOLS.md`.
+**Tools:** `search_awards`, `summarize_awards`, `get_project`, `search_pis`, `get_publications`. All are read-only and annotated `readOnlyHint`, `idempotentHint` and `openWorldHint`. The full parameter reference is in `docs/tools/<tool>.md` (overview: `docs/TOOLS.md`).
 
 **Request flow:**
 1. The SDK validates the arguments against the tool's zod `inputSchema`. The input objects are `.strict()`.
@@ -223,7 +227,7 @@ These were verified by live probing on 2026-12-04. The digest is in `docs/API_NO
    - protocol tests (via an in-memory client) in `tests/protocol/`
    - optionally, a live test in `tests/live/`
    Inject a mocked `fetch` through `createClients(config, { fetch, sleep, rateLimiter })`.
-5. **Update docs:** `README.md` (tools table), `docs/TOOLS.md`, `CHANGELOG.md`, and `mcp.json` (tool list).
+5. **Update docs:** `README.md` (tools table), `CHANGELOG.md`, and `mcp.json` (tool list). In the OKF docs bundle, add a `docs/tools/<tool>.md` concept (copy a sibling's frontmatter; set `generated.at`; cite sources with `[^source-id]` footnotes), list it in `docs/tools/index.md` and the `docs/TOOLS.md` table, and add a dated line to `docs/log.md`. Run `npm run docs:check`. Never add a `verified` entry for content you wrote.
 
 ## Special Agent: mcp-server-architect
 

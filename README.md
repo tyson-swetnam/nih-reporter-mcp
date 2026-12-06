@@ -8,6 +8,8 @@ An [MCP](https://modelcontextprotocol.io) server for the [NIH RePORTER API](http
 - Enforces NIH's limit of 1 request per second, caches responses for an hour, and retries transient failures.
 - Works around the RePORTER API's silent-failure traps (see [How NIH API quirks are handled](#how-nih-api-quirks-are-handled)).
 
+**Documentation:** https://tyson-swetnam.github.io/nih-reporter-mcp/ (built from [`docs/`](docs/index.md), an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) v0.3 bundle).
+
 Version 2.0.0 is built on `@modelcontextprotocol/sdk` 1.32 and zod 4. Tool parameters changed from 1.x; see [CHANGELOG.md](CHANGELOG.md) for the migration table.
 
 ## Quick start
@@ -61,7 +63,7 @@ To run a local clone instead:
 }
 ```
 
-On Windows, launch npx through `cmd`: `"command": "cmd", "args": ["/c", "npx", "-y", "github:tyson-swetnam/nih-reporter-mcp"]` (see [docs/MCP_CLIENT_CONFIG.md](docs/MCP_CLIENT_CONFIG.md#windows)). Put settings in the `env` block. Claude Desktop does not start the server in the repo directory, so a relative `.env` file there will not be found unless you set an absolute `DOTENV_PATH`.
+On Windows, launch npx through `cmd`: `"command": "cmd", "args": ["/c", "npx", "-y", "github:tyson-swetnam/nih-reporter-mcp"]` (see [MCP client configuration](docs/guides/client-configuration.md#windows)). Put settings in the `env` block. Claude Desktop does not start the server in the repo directory, so a relative `.env` file there will not be found unless you set an absolute `DOTENV_PATH`.
 
 ### Claude Code
 
@@ -115,7 +117,7 @@ All tools are read-only (`readOnlyHint`, `idempotentHint`, `openWorldHint`). Eac
 | `search_pis` | Find investigators by name or profile ID and summarize each one's portfolio, grouped by NIH profile ID. |
 | `get_publications` | PubMed publications linked to projects (by core or full project number, appl_id or PMID), with PubMed metadata and optional iCite metrics. |
 
-The full reference, covering every parameter, output field and error, is in [docs/TOOLS.md](docs/TOOLS.md). Each RePORTER record is **one fiscal year** of a grant. `5R01GM123456-06` is a full project number; `R01GM123456` is the core number that groups all of its years.
+The full reference, covering every parameter, output field and error, starts at [docs/TOOLS.md](docs/TOOLS.md), with one page per tool under [docs/tools/](docs/tools/index.md). Each RePORTER record is **one fiscal year** of a grant. `5R01GM123456-06` is a full project number; `R01GM123456` is the core number that groups all of its years.
 
 ### `search_awards`
 
@@ -364,6 +366,8 @@ npm run lint           # ESLint
 npm run format         # Prettier
 npm run dev            # restart on file changes
 npm run inspect        # MCP Inspector
+npm run docs:build     # build the docs site into _site/ (strict link checks)
+npm run docs:check     # check the docs bundle without writing anything
 ```
 
 Live tests send real requests to NIH. Run them sparingly; NIH asks for large jobs to run on weekends or between 9 PM and 5 AM Eastern. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLAUDE.md](CLAUDE.md) for architecture notes and how to add a tool.
@@ -393,12 +397,15 @@ nih-reporter-mcp/
 │   │                         # get-project, search-pis, get-publications
 │   └── utils/                # cache.js (LRU+TTL), rate-limiter.js (token bucket), errors.js
 ├── tests/                    # unit/, protocol/, e2e/, live/ (NIH_LIVE=1 only), fixtures/
-├── docs/
+├── docs/                     # OKF v0.3 bundle, published to GitHub Pages
+│   ├── index.md  log.md      # Bundle root (okf_version, title, license) and history
+│   ├── TOOLS.md              # Tool, resource and prompt overview
+│   ├── tools/                # One page per tool, plus conventions, criteria, resources, prompts
+│   ├── guides/               # Getting started and MCP client configuration
 │   ├── API_NOTES.md          # RePORTER / PubMed / iCite behavior notes and how the server handles it
-│   ├── TOOLS.md              # Full tool, resource and prompt reference
-│   ├── MCP_CLIENT_CONFIG.md
 │   ├── research/             # Live API probe reports and the RePORTER OpenAPI spec
-│   └── archive/v1/           # 1.x documentation (historical)
+│   └── archive/v1/           # 1.x documentation (deprecated, historical)
+├── scripts/docs-site/        # OKF-aware static site generator for docs/
 ├── .env.example  .mcp.json.example  mcp.json
 ├── CHANGELOG.md  CLAUDE.md  CONTRIBUTING.md  LICENSE
 ├── package.json  vitest.config.js  eslint.config.js

@@ -1,8 +1,22 @@
-# NIH RePORTER v2 `/v2/projects/search`: findings from live probing
+---
+type: Research Report
+title: "NIH RePORTER v2 /v2/projects/search: findings from live probing"
+description: "Evidence from live probes of the RePORTER project search endpoint: silent-failure traps, criteria semantics, sorting, paging and errors."
+resource: https://api.reporter.nih.gov/v2/projects/search
+tags: [research, reporter, projects, evidence]
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T15:18:41Z" }
+sources:
+  - id: projects-endpoint
+    resource: https://api.reporter.nih.gov/v2/projects/search
+    title: "Live NIH RePORTER /v2/projects/search endpoint"
+  - id: swagger
+    resource: /research/reporter-v2-swagger.json
+    title: "RePORTER v2 OpenAPI spec, as fetched"
+---
 
-**How the probing was done:** all calls were live POSTs to https://api.reporter.nih.gov/v2/projects/search, made 2026-12-04 with at least 1.5 s between requests. The repo was not touched.
+**How the probing was done:** all calls were live POSTs to https://api.reporter.nih.gov/v2/projects/search, made 2026-12-04 with at least 1.5 s between requests.[^projects-endpoint] The repo was not touched.
 
-**Evidence:** raw probe logs were temporary and are not kept in the repo. The official OpenAPI spec as fetched is saved at `docs/research/reporter-v2-swagger.json`.
+**Evidence:** raw probe logs were temporary and are not kept in the repo. The official OpenAPI spec as fetched is saved at `docs/research/reporter-v2-swagger.json`.[^swagger]
 
 **Baselines used below:**
 - `{"criteria":{"fiscal_years":[2024]}}` returns total=83541.
@@ -613,3 +627,6 @@ Each name was requested alone against appl 10771306.
 - The docs say not to send criteria with search_id; observed, search_id silently wins.
 - The docs say offset doesn't support negatives; observed, offset -1 returns **500**, not 400.
 - The docs say "Other" means UK+OT+CP; observed, it covers OT and UK (CP was not seen in fy2024 data), and "CP" by itself returns 400.
+
+[^projects-endpoint]: Live NIH RePORTER /v2/projects/search endpoint
+[^swagger]: RePORTER v2 OpenAPI spec, as fetched
