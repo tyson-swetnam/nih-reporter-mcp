@@ -7,6 +7,14 @@
   "bin": {
     "nih-reporter-mcp": "./src/index.js"
   },
+  "homepage": "https://tyson-swetnam.github.io/nih-reporter-mcp/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tyson-swetnam/nih-reporter-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tyson-swetnam/nih-reporter-mcp/issues"
+  },
   "scripts": {
     "start": "node src/index.js",
     "start:http": "node src/index.js --http",
@@ -17,9 +25,11 @@
     "test:protocol": "vitest run tests/protocol tests/e2e",
     "test:live": "NIH_LIVE=1 vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint src tests",
+    "lint": "eslint src tests scripts",
     "format": "prettier --write 'src/**/*.js' 'tests/**/*.js'",
-    "inspect": "npx @modelcontextprotocol/inspector node src/index.js"
+    "inspect": "npx @modelcontextprotocol/inspector node src/index.js",
+    "docs:build": "node scripts/docs-site/build.mjs --strict",
+    "docs:check": "node scripts/docs-site/build.mjs --check"
   },
   "engines": {
     "node": ">=20.12.0"
@@ -44,8 +54,11 @@
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
+    "markdown-it": "^15.0.3",
+    "markdown-it-footnote": "^4.0.0",
     "prettier": "^3.10.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   },
   "files": [
     "src",

@@ -43,7 +43,8 @@ tests/
 ├── e2e/            # the real server process over stdio and --http, against a local fake RePORTER server
 ├── live/           # real API calls, only run with NIH_LIVE=1
 └── fixtures/       # responses captured from the live APIs
-docs/               # API_NOTES.md, TOOLS.md, research/, archive/v1/
+docs/               # OKF v0.3 bundle: TOOLS.md, tools/, guides/, API_NOTES.md, research/, archive/v1/
+scripts/docs-site/  # static site generator that publishes docs/ to GitHub Pages
 ```
 
 [CLAUDE.md](CLAUDE.md) has a deeper architecture walkthrough and the list of RePORTER API gotchas. Read the gotchas before you change anything in `src/schemas/` or `src/api/`.
@@ -53,8 +54,20 @@ docs/               # API_NOTES.md, TOOLS.md, research/, archive/v1/
 1. Create a branch from an up-to-date `main`: `git checkout -b fix/short-description`.
 2. Make focused changes. Keep each pull request about one thing.
 3. Add or update tests, then run `npm test` and `npm run lint`.
-4. Update the docs if behavior changed: `README.md`, `docs/TOOLS.md` and `CHANGELOG.md` (under an `Unreleased` heading).
+4. Update the docs if behavior changed: `README.md`, the matching page under `docs/tools/` (or `docs/guides/`, `docs/API_NOTES.md`), and `CHANGELOG.md` (under an `Unreleased` heading). See [Documentation](#documentation).
 5. Commit (see [Commit messages](#commit-messages)), push to your fork, and open a pull request.
+
+## Documentation
+
+`docs/` is an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) (OKF) v0.3 bundle. `scripts/docs-site/` renders it to https://tyson-swetnam.github.io/nih-reporter-mcp/ when changes reach `main` (`.github/workflows/docs.yml`).
+
+- Every page except `index.md` and `log.md` is a *concept*: Markdown with YAML frontmatter that has at least `type`, plus `title`, `description` and `tags`. Copy the frontmatter of a neighboring page.
+- Cite claims with footnotes whose labels match a `sources[].id` in the frontmatter, for example `...returns HTTP 500.[^api-notes]`.
+- When you change a page's content, update `generated.at` (or `generated.by` if someone else wrote it). Leave `verified` alone unless you actually checked the page against its sources; a person who did can add `verified: [{ by: "human:<github-login>", at: "<now>" }]`.
+- To move a page, keep a short concept at the old path with `status: deprecated` and `superseded_by: /new/path.md`.
+- Each directory's `index.md` lists its pages as `* [Title](path.md) - description`. Add a dated entry to `docs/log.md` for notable changes.
+
+Check your changes with `npm run docs:check` (broken links, anchors and footnote labels), and preview them with `npm run docs:build` followed by `python3 -m http.server -d _site`. CI also runs the official OKF validator in strict mode.
 
 ## Testing
 
@@ -95,7 +108,7 @@ The step-by-step pattern is under "How to Add a Tool" in [CLAUDE.md](CLAUDE.md).
 
 1. Create `src/tools/<name>.js` exporting `create<Name>Tool(clients)`, which returns `{ name, config: { title, description, inputSchema, outputSchema, annotations }, handler }`.
 2. Register it in `createServer()` in `src/server.js`, and mention it in `INSTRUCTIONS`.
-3. Add unit and protocol tests, then update `README.md`, `docs/TOOLS.md`, `CHANGELOG.md` and `mcp.json`.
+3. Add unit and protocol tests, then update `README.md`, `CHANGELOG.md` and `mcp.json`, and document the tool in the docs bundle: a new `docs/tools/<name>.md` concept, an entry in `docs/tools/index.md`, a row in the `docs/TOOLS.md` table, and a dated line in `docs/log.md`.
 
 For a new RePORTER criterion, first confirm its behavior against the live API. Check that it is honored rather than silently ignored, whether it is case-sensitive, and whether it uses substring or exact matching. Record what you find in `docs/API_NOTES.md`. Then add it to `projectCriteriaShape` and `buildProjectCriteria()` in `src/schemas/criteria.js`.
 

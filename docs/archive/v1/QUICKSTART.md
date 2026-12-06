@@ -1,3 +1,16 @@
+---
+type: Archived Document
+title: "Quick Start Guide"
+description: "Archived 1.x quick start guide; it describes 1.x behavior that no longer matches the current server."
+tags: [archive, v1]
+status: deprecated
+superseded_by: /guides/getting-started.md
+sources:
+  - id: v1-tree
+    resource: https://github.com/tyson-swetnam/nih-reporter-mcp/tree/07b9fbba06b440c1e48c13739960bf58bd6b31bc
+    title: "Last 1.x source tree (commit 07b9fbb)"
+---
+
 # Quick Start Guide
 
 Get the NIH RePORTER MCP server up and running in 5 minutes.
@@ -151,8 +164,8 @@ npm install
 
 ## Next Steps
 
-- Read [USAGE.md](docs/USAGE.md) for detailed tool documentation
-- See [MCP_CLIENT_CONFIG.md](docs/MCP_CLIENT_CONFIG.md) for other MCP clients
+- Read [USAGE.md](USAGE.md) for detailed tool documentation
+- See [MCP_CLIENT_CONFIG.md](../../MCP_CLIENT_CONFIG.md) for other MCP clients
 - Check [IMPLEMENTATION_SUMMARY.md](IMPLEMENTATION_SUMMARY.md) for architecture details
 
 ## Quick Reference
@@ -194,7 +207,7 @@ git log --oneline -5
 
 ## Support
 
-- 📖 Full documentation: [docs/](docs/)
+- 📖 Full documentation: [docs/](../../index.md)
 - 🐛 Issues: [GitHub Issues](https://github.com/yourusername/nih-reporter-mcp/issues)
 - 💬 Discussions: [GitHub Discussions](https://github.com/yourusername/nih-reporter-mcp/discussions)
 
